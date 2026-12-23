@@ -20,7 +20,7 @@ public partial class UPopup : Window {
 	public UPopup() {
 		InitializeComponent();
 		ApplyTheme(NativeTheme.Dark ?? false);
-		SizeChanged += (_, _) => Place();
+		DpiChanged += (_, _) => Dispatcher.BeginInvoke(Place);
 		SourceInitialized += (_, _) => { var h = new WindowInteropHelper(this).Handle; SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW); };
 	}
 
@@ -28,12 +28,15 @@ public partial class UPopup : Window {
 	[DllImport("user32")] static extern bool GetWindowRect(IntPtr hwnd, out Bounds rect);
 	[StructLayout(LayoutKind.Sequential)] struct Bounds { public int Left, Top, Right, Bottom; }
 	Rect anchor;
-	public void ShowAt(Rect caret) {
+	public void ShowAt(Rect caret) => ShowAt(caret, false);
+	public void ShowAt(Rect caret, bool pending) {
+		Opacity = 0;
 		if (!IsVisible) { ApplyTheme(NativeTheme.Dark ?? false); NativeTheme.Refresh(); }
 		anchor = caret;
 		if (!IsVisible) Show();
 		UpdateLayout();
 		Place();
+		if (!pending) Opacity = 1;
 	}
 	void Place() {
 		if (!IsVisible) return;
@@ -79,16 +82,17 @@ public partial class UPopup : Window {
 		InputText.Text = code.Length == 3 && code[0] == 'u' && UData.Symbols.ContainsKey(code[1..]) ? "uu'" + code[1..] : "u" + code; Candidates = candidates; Page = page;
 		bool hasList = candidates.Count > 0;
 		HelpText.Visibility = hasList ? Visibility.Collapsed : Visibility.Visible;
-		HelpText.Text = help ?? "";
+		HelpText.ToolTip = help;
+		HelpText.Text = code.Length == 0 ? "笔画，h 横、s 竖、p 撇、n 捺、z 折。拆字，输入部件拼音。\n输入 uu 查符号，空格或回车选字，Shift 输入原文。" : help ?? "";
 		Grid.Visibility = hasList ? Visibility.Visible : Visibility.Collapsed;
 		Grid.Children.Clear();
 		var pageItems = candidates.Skip(page * pageSize).Take(pageSize).ToList();
 		for (int i = 0; i < pageItems.Count; i++) {
-			var cell = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(2), Background = i == 0 ? selected : Brushes.Transparent };
+			var cell = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(5, 4, 5, 4), Margin = new Thickness(1), Width = pageItems.Count == 1 ? double.NaN : 48, Background = i == 0 ? selected : Brushes.Transparent };
 			var sp = new StackPanel { Orientation = Orientation.Horizontal };
 			if (i < pageItems.Count) {
-				sp.Children.Add(new TextBlock { Text = (i + 1).ToString(), FontSize = 12, Foreground = i == 0 ? ink : muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
-				sp.Children.Add(new TextBlock { Text = pageItems[i], TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 61, FontSize = 20, Foreground = i == 0 ? ink : normal, VerticalAlignment = VerticalAlignment.Center });
+				sp.Children.Add(new TextBlock { Text = (i + 1).ToString(), FontSize = 12, Foreground = i == 0 ? ink : muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
+				sp.Children.Add(new TextBlock { Text = pageItems[i], TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = pageItems.Count == 1 ? 412 : 24, FontSize = 17, Foreground = i == 0 ? ink : normal, VerticalAlignment = VerticalAlignment.Center });
 			}
 			cell.Child = sp; Grid.Children.Add(cell);
 		}

@@ -130,7 +130,7 @@ public static class UMode {
 		if (CaretRect(fg) is Rect caret) popup.ShowAt(caret);
 		else {
 			GetCursorPos(out var cursor);
-			popup.ShowAt(new Rect(cursor.X, cursor.Y, 0, 16));
+			popup.ShowAt(new Rect(cursor.X, cursor.Y, 0, 16), pending: true);
 			LocateAccessibleCaret(fg, id);
 		}
 		StatusChanged?.Invoke();
@@ -152,7 +152,7 @@ public static class UMode {
 	// Browser editors often expose only an accessibility selection, not a Win32 caret.
 	static async void LocateAccessibleCaret(IntPtr fg, int id) {
 		try {
-			var bounds = await Task.Run(() => {
+			var lookup = Task.Run(() => {
 				var e = System.Windows.Automation.AutomationElement.FocusedElement;
 				if (e == null || e.Current.IsPassword || !e.TryGetCurrentPattern(System.Windows.Automation.TextPattern.Pattern, out var p)) return Rect.Empty;
 				var range = ((System.Windows.Automation.TextPattern)p).GetSelection().FirstOrDefault();
@@ -169,9 +169,17 @@ public static class UMode {
 				var r = rects[0];
 				return new Rect(previous ? r.Right : r.Left, r.Top, 0, r.Height);
 			});
+			if (await Task.WhenAny(lookup, Task.Delay(220)) != lookup) return;
+			var bounds = await lookup;
 			if (id == session && Open && fg == GetForegroundWindow() && !bounds.IsEmpty && bounds.Height > 0)
 				popup!.ShowAt(bounds);
-		} catch (Exception) { /* Keep the fallback position for unsupported editors. */ }
+		} catch (Exception) { /* Unsupported accessibility provider. */ }
+		finally {
+			if (id == session && Open) {
+				if (fg != GetForegroundWindow()) Close(false);
+				else popup!.Opacity = 1;
+			}
+		}
 	}
 
 	static bool HandleOpen(KBDLL k, bool down) {
