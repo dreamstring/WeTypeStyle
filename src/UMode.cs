@@ -154,20 +154,31 @@ public static class UMode {
 		try {
 			var lookup = Task.Run(() => {
 				var e = System.Windows.Automation.AutomationElement.FocusedElement;
-				if (e == null || e.Current.IsPassword || !e.TryGetCurrentPattern(System.Windows.Automation.TextPattern.Pattern, out var p)) return Rect.Empty;
+				if (e == null || e.Current.IsPassword) return Rect.Empty;
+				var cls = e.Current.ClassName ?? "";
+				bool qq = cls.Contains("ExEditor-qq-msg-editor", StringComparison.Ordinal);
+				var editor = e.Current.BoundingRectangle;
+				bool empty = cls.Split(' ').Contains("is-empty");
+				Rect Position(Rect caret) {
+					if (qq) return CandidatePosition.ForQQ(fg, editor, caret, empty);
+					if (caret.IsEmpty || (!editor.IsEmpty && !editor.IntersectsWith(caret))) return Rect.Empty;
+					return caret;
+				}
+				if (qq && empty) return Position(Rect.Empty);
+				if (!e.TryGetCurrentPattern(System.Windows.Automation.TextPattern.Pattern, out var p)) return Position(Rect.Empty);
 				var range = ((System.Windows.Automation.TextPattern)p).GetSelection().FirstOrDefault();
-				if (range == null) return Rect.Empty;
+				if (range == null) return Position(Rect.Empty);
 				var rects = range.GetBoundingRectangles();
-				if (rects.Length > 0 && rects[0].Height > 0) return rects[0];
+				if (rects.Length > 0 && rects[0].Height > 0) return Position(rects[0]);
 				var unit = System.Windows.Automation.Text.TextUnit.Character;
 				var end = System.Windows.Automation.Text.TextPatternRangeEndpoint.End;
 				var start = System.Windows.Automation.Text.TextPatternRangeEndpoint.Start;
 				bool previous = range.MoveEndpointByUnit(end, unit, 1) == 0;
 				if (previous) range.MoveEndpointByUnit(start, unit, -1);
 				rects = range.GetBoundingRectangles();
-				if (rects.Length == 0) return Rect.Empty;
+				if (rects.Length == 0) return Position(Rect.Empty);
 				var r = rects[0];
-				return new Rect(previous ? r.Right : r.Left, r.Top, 0, r.Height);
+				return Position(new Rect(previous ? r.Right : r.Left, r.Top, 0, r.Height));
 			});
 			if (await Task.WhenAny(lookup, Task.Delay(220)) != lookup) return;
 			var bounds = await lookup;

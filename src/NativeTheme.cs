@@ -9,6 +9,7 @@ internal static class NativeTheme {
 	[DllImport("user32.dll")]
 	static extern bool PrintWindow(IntPtr hwnd, IntPtr dc, uint flags);
 
+	internal static IntPtr CandidateWindow => FindWindow("WeType.NativeCandidate.Direct2D.v2", null);
 	internal static bool? Dark { get; private set; }
 	static bool busy;
 	internal static async void Refresh() {
@@ -25,7 +26,7 @@ internal static class NativeTheme {
 
 	// Only render the top padding, even when the last candidate bar is hidden.
 	internal static bool? Sample() {
-		var hwnd = FindWindow("WeType.NativeCandidate.Direct2D.v2", null);
+		var hwnd = CandidateWindow;
 		if (hwnd == IntPtr.Zero) return null;
 		using var strip = new Bitmap(56, 4);
 		using var g = Graphics.FromImage(strip);
