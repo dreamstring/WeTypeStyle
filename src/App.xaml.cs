@@ -1,5 +1,6 @@
 using System.Windows;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -20,39 +21,52 @@ public partial class App : Application {
 			Shutdown();
 			return;
 		}
-		// --shot <dir>: render the windows off-screen to PNG for documentation.
+		// --shot <dir>: capture the real windows (with title bar) for documentation.
 		if (e.Args.Length >= 2 && e.Args[0] == "--shot") {
 			Directory.CreateDirectory(e.Args[1]);
-			var main = new MainWindow();
-			Snap(main, 960, 600, Path.Combine(e.Args[1], "main.png"));
-			var picker = new ColorPickerWindow(System.Windows.Media.Color.FromRgb(0xEE, 0xEE, 0xEE));
-			Snap(picker, 356, 336, Path.Combine(e.Args[1], "picker.png"));
+			var main = new MainWindow { WindowStartupLocation = WindowStartupLocation.Manual, Left = 120, Top = 120 };
+			main.Show();
+			Idle(main);
+			Capture(main, Path.Combine(e.Args[1], "main.png"));
+			var picker = new ColorPickerWindow(System.Windows.Media.Color.FromRgb(0xEE, 0xEE, 0xEE)) { Owner = main, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+			picker.Show();
+			Idle(picker);
+			Capture(picker, Path.Combine(e.Args[1], "picker.png"));
+			picker.Close(); main.Close();
 			Shutdown();
 			return;
-		}
-		new MainWindow().Show();
+		}		new MainWindow().Show();
 	}
 
-	static void Snap(Window w, int? fixedWidth, int? fixedHeight, string path) {
-		w.WindowStartupLocation = WindowStartupLocation.Manual; w.Left = -10000; w.Top = -10000;
-		if (fixedWidth is { } fw && fixedHeight is { } fh) { w.SizeToContent = SizeToContent.Manual; w.Width = fw; w.Height = fh; }
-		w.Show();
-		w.UpdateLayout();
-		w.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-		var content = (FrameworkElement)w.Content;
-		w.Content = null;   // detach so the visual renders exactly at the arranged size
-		content.Measure(new Size(fixedWidth ?? double.PositiveInfinity, fixedHeight ?? double.PositiveInfinity));
-		int width = (int)Math.Ceiling(fixedWidth ?? Math.Max(content.DesiredSize.Width, w.ActualWidth)), height = (int)Math.Ceiling(fixedHeight ?? Math.Max(content.DesiredSize.Height, w.ActualHeight));
-		content.Arrange(new Rect(0, 0, width, height)); content.UpdateLayout();
-		var visual = new DrawingVisual();
-		using (var dc = visual.RenderOpen()) {
-			dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, width, height));
-			dc.DrawRectangle(new VisualBrush(content) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, new Rect(0, 0, width, height));
-		}
-		var rtb = new RenderTargetBitmap(width * 2, height * 2, 192, 192, PixelFormats.Pbgra32);
-		rtb.Render(visual);
-		var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(rtb));
+	static void Idle(Window w) => w.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+	[DllImport("user32")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+	[DllImport("user32")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+	[DllImport("user32")] static extern bool SetProcessDpiAwarenessContext(IntPtr m);
+	[StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+
+	[DllImport("gdi32")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+	[DllImport("gdi32")] static extern IntPtr CreateDIBSection(IntPtr dc, int[] bmi, uint usage, out IntPtr bits, IntPtr section, uint offset);
+	[DllImport("gdi32")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+	[DllImport("gdi32")] static extern bool DeleteDC(IntPtr dc);
+	[DllImport("gdi32")] static extern bool DeleteObject(IntPtr o);
+	[DllImport("gdi32")] static extern bool GdiFlush();
+
+	// Prints the whole window (title bar included) into a 32-bit DIB and encodes it as PNG.
+	static void Capture(Window w, string path) {
+		SetProcessDpiAwarenessContext((IntPtr)(-4));
+		IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+		GetWindowRect(h, out var r);
+		int width = r.R - r.L, height = r.B - r.T;
+		IntPtr dc = CreateCompatibleDC(IntPtr.Zero);
+		IntPtr dib = CreateDIBSection(dc, new[] { 40, width, -height, 0x200001, 0, 0, 0, 0, 0, 0 }, 0, out IntPtr bits, IntPtr.Zero, 0);
+		IntPtr old = SelectObject(dc, dib);
+		PrintWindow(h, dc, 2); GdiFlush();
+		var pixels = new byte[width * height * 4];
+		System.Runtime.InteropServices.Marshal.Copy(bits, pixels, 0, pixels.Length);
+		var wb = new WriteableBitmap(width, height, 96, 96, PixelFormats.Bgra32, null);
+		wb.WritePixels(new Int32Rect(0, 0, width, height), pixels, width * 4, 0);
+		var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(wb));
 		using var fs = File.Create(path); enc.Save(fs);
-		w.Close();
-	}
-}
+		SelectObject(dc, old); DeleteObject(dib); DeleteDC(dc);
+	}}
