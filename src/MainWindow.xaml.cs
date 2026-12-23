@@ -26,6 +26,10 @@ public partial class MainWindow : Window {
 	public MainWindow() {
 		InitializeComponent();
 		Icon = App.IconSource;
+		InitTray();
+		UOnU.IsChecked = UMode.Current.OnU; UHotkey.IsChecked = UMode.Current.Hotkey;
+		UMode.StatusChanged += () => Dispatcher.BeginInvoke(() => UStatus.Text = UMode.DataReady ? "就绪：在任意应用里输入 u 试试" : "数据加载中…");
+		UStatus.Text = UMode.DataReady ? "就绪：在任意应用里输入 u 试试" : "数据加载中…";
 		noticeTimer.Tick += (_, _) => Notice.Visibility = Visibility.Collapsed;
 		Refresh(true);
 		Loaded += (_, _) => {
@@ -88,6 +92,28 @@ public partial class MainWindow : Window {
 		PreviewLightBorder.Opacity = dark ? 0.4 : 1; PreviewDarkBorder.Opacity = dark ? 1 : 0.4;
 	}
 	void TestLostFocus(object sender, RoutedEventArgs e) => Strip.Visibility = Visibility.Collapsed;
+
+	// Keeps running in the tray so the U-mode hook stays alive after the window is closed.
+	System.Windows.Forms.NotifyIcon? tray; bool exiting;
+	void InitTray() {
+		var menu = new System.Windows.Forms.ContextMenuStrip();
+		menu.Items.Add("打开样式面板", null, (_, _) => { Show(); Activate(); WindowState = WindowState.Normal; });
+		menu.Items.Add("退出", null, (_, _) => { exiting = true; Close(); });
+		tray = new System.Windows.Forms.NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)!, Text = "WeType Style · U 模式", ContextMenuStrip = menu, Visible = true };
+		tray.DoubleClick += (_, _) => { Show(); Activate(); WindowState = WindowState.Normal; };
+	}
+	protected override void OnClosing(System.ComponentModel.CancelEventArgs e) {
+		if (!exiting) { e.Cancel = true; Hide(); } else { tray!.Visible = false; tray.Dispose(); UMode.Stop(); }
+		base.OnClosing(e);
+	}
+	void USettingChanged(object sender, RoutedEventArgs e) {
+		UMode.Current = new UMode.Settings(UOnU.IsChecked == true, UHotkey.IsChecked == true);
+		UMode.SaveSettings();
+	}
+	void UTryClick(object sender, RoutedEventArgs e) {
+		TestBox.Focus();
+		UMode.OpenForTest();
+	}
 
 	void ShowStrip(string[] words, int index) {
 		stripWords = words; stripSel = index;

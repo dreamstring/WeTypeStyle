@@ -11,6 +11,11 @@ public partial class App : Application {
 
 	protected override void OnStartup(StartupEventArgs e) {
 		base.OnStartup(e);
+		if (e.Args.Length >= 2 && e.Args[0] == "--utest") { // --utest <out.txt> <code> [<code> ...]: offline engine check
+			var d = UData.Load(); var sb = new System.Text.StringBuilder();
+			foreach (var code in e.Args.Skip(2)) { var r = d.Query(code, out var more); sb.AppendLine($"{code} -> {string.Join(" ", r.Take(9))}{(more ? " …" : "")}"); }
+			File.WriteAllText(e.Args[1], sb.ToString()); Shutdown(); return;
+		}
 		try {
 			using var s = typeof(App).Assembly.GetManifestResourceStream("WeTypeStyle.app.ico");
 			if (s != null) IconSource = BitmapFrame.Create(s, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
@@ -24,18 +29,22 @@ public partial class App : Application {
 		// --shot <dir>: capture the real windows (with title bar) for documentation.
 		if (e.Args.Length >= 2 && e.Args[0] == "--shot") {
 			Directory.CreateDirectory(e.Args[1]);
-			var main = new MainWindow { WindowStartupLocation = WindowStartupLocation.Manual, Left = 120, Top = 120 };
-			main.Show();
-			Idle(main);
-			Capture(main, Path.Combine(e.Args[1], "main.png"));
-			var picker = new ColorPickerWindow(System.Windows.Media.Color.FromRgb(0xEE, 0xEE, 0xEE)) { Owner = main, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+			var shotMain = new MainWindow { WindowStartupLocation = WindowStartupLocation.Manual, Left = 120, Top = 120 };
+			shotMain.Show();
+			Idle(shotMain);
+			Capture(shotMain, Path.Combine(e.Args[1], "main.png"));
+			var picker = new ColorPickerWindow(System.Windows.Media.Color.FromRgb(0xEE, 0xEE, 0xEE)) { Owner = shotMain, WindowStartupLocation = WindowStartupLocation.CenterOwner };
 			picker.Show();
 			Idle(picker);
 			Capture(picker, Path.Combine(e.Args[1], "picker.png"));
-			picker.Close(); main.Close();
+			picker.Close(); shotMain.Close();
 			Shutdown();
 			return;
-		}		new MainWindow().Show();
+}
+		var main = new MainWindow();
+		main.Show();
+		UMode.Start();
+		if (e.Args.Length >= 1 && e.Args[0] == "--uopen") { main.Hide(); UMode.OpenForTest(); }
 	}
 
 	static void Idle(Window w) => w.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
