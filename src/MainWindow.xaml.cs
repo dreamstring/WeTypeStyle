@@ -23,13 +23,21 @@ public partial class MainWindow : Window {
 	readonly TsfCandidateInput tsf = new();
 	string[] stripWords = Array.Empty<string>(); int stripSel;
 
+	bool initializingU = true;
+	void UpdateUStatus() {
+		UTryButton.IsEnabled = UMode.Active && UMode.DataReady;
+		UStatus.Text = !UMode.Enabled ? "已关闭" : !UMode.Active ? "未能启动" :
+			!UMode.DataReady ? "加载中…" : UMode.Current.OnU ? "已启用 · u" : "仅快捷键";
+	}
+
 	public MainWindow() {
 		InitializeComponent();
 		Icon = App.IconSource;
 		InitTray();
 		UOnU.IsChecked = UMode.Current.OnU; UHotkey.IsChecked = UMode.Current.Hotkey;
-		UMode.StatusChanged += () => Dispatcher.BeginInvoke(() => UStatus.Text = UMode.DataReady ? "就绪：在任意应用里输入 u 试试" : "数据加载中…");
-		UStatus.Text = UMode.DataReady ? "就绪：在任意应用里输入 u 试试" : "数据加载中…";
+		initializingU = false;
+		UMode.StatusChanged += UpdateUStatus;
+		UpdateUStatus();
 		noticeTimer.Tick += (_, _) => Notice.Visibility = Visibility.Collapsed;
 		Refresh(true);
 		Loaded += (_, _) => {
@@ -103,12 +111,14 @@ public partial class MainWindow : Window {
 		tray.DoubleClick += (_, _) => { Show(); Activate(); WindowState = WindowState.Normal; };
 	}
 	protected override void OnClosing(System.ComponentModel.CancelEventArgs e) {
-		if (!exiting) { e.Cancel = true; Hide(); } else { tray!.Visible = false; tray.Dispose(); UMode.Stop(); }
+		if (!exiting && UMode.Active) { e.Cancel = true; Hide(); } else { tray!.Visible = false; tray.Dispose(); UMode.StatusChanged -= UpdateUStatus; UMode.Stop(); }
 		base.OnClosing(e);
 	}
 	void USettingChanged(object sender, RoutedEventArgs e) {
+		if (initializingU) return;
 		UMode.Current = new UMode.Settings(UOnU.IsChecked == true, UHotkey.IsChecked == true);
-		UMode.SaveSettings();
+		UMode.Start();
+		if (!UMode.SaveSettings()) ShowNotice("设置保存失败，本次更改仅在当前运行期间有效。", false);
 	}
 	void UTryClick(object sender, RoutedEventArgs e) {
 		TestBox.Focus();
@@ -201,11 +211,11 @@ public partial class MainWindow : Window {
 	void ApplyClick(object sender, RoutedEventArgs e) {
 		if (!install.Found) return;
 		var style = new Style(ParseBg(), ParseText());
-		if (!EnsureOriginal(out var original)) { ShowNotice("找不到可用的腾讯原版渲染器。请先重新安装微信输入法，或手动恢复原版后再试。", false); return; }
+		if (!EnsureOriginal(out var original)) return;
 
 		byte[] build;
-		int textTarget;
-		try { var o = File.ReadAllBytes(original); build = Patcher.Build(o, style); textTarget = Patcher.ReadTextTarget(o); }
+		int textTarget; string originalHash;
+		try { var o = File.ReadAllBytes(original); originalHash = Patcher.Sha256(o); build = Patcher.Build(o, style); textTarget = Patcher.ReadTextTarget(o); }
 		catch (Exception ex) { ShowNotice(ex.Message, false); return; }
 		store.EnsureDir(); File.WriteAllBytes(store.BuildPath, build);
 		var expect = Patcher.Sha256(build);
@@ -213,7 +223,7 @@ public partial class MainWindow : Window {
 		try {
 			var result = Injector.LaunchElevated(false, store.BuildPath, install.RendererPath, store.ResultPath);
 			if (result == "OK " + expect) {
-				store.Save(new SavedState(expect, style, DateTime.UtcNow, textTarget));
+				store.Save(new SavedState(expect, style, DateTime.UtcNow, textTarget, originalHash));
 				ShowNotice(install.Version == "3.0.4.27" ? "已应用，输入几个字就能看到新的候选条。" : $"已应用到 {install.Version}。这个版本尚未经过实机验证，如果候选条显示异常，请立即点“恢复原版”。", true);
 				sync = true;
 			}
@@ -223,20 +233,58 @@ public partial class MainWindow : Window {
 
 	// Makes sure a pristine Tencent renderer is available: the installed one, an earlier backup,
 	// or a reconstruction by reversing this panel's own patch.
+	bool IsOriginal(byte[] data) {
+		if (install.Version == "3.0.4.27")
+			return Patcher.Sha256(data) == Patcher.VerifiedOriginalSha256;
+		// Reading a style also succeeds on stock renderers. Require a recognized stock palette.
+		return Patcher.ReadStyle(data) == new Style(OriginalGreen, OriginalWhite) && !Patcher.IsPatched(data);
+	}
+
 	bool EnsureOriginal(out string original) {
+		try {
+			if (FindOriginal(out original)) return true;
+			ShowNotice("无法验证当前版本的原版渲染器或备份，已取消操作。", false);
+			return false;
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+			original = "";
+			ShowNotice("读取或备份渲染器失败：" + ex.Message, false);
+			return false;
+		}
+	}
+
+	bool FindOriginal(out string original) {
 		original = install.RendererPath;
-		var installed = File.ReadAllBytes(install.RendererPath);
-		if (Patcher.ReadStyle(installed) == null) return true;   // not patched by us: treat as original
-		if (File.Exists(store.BackupPath) && Patcher.ReadStyle(File.ReadAllBytes(store.BackupPath)) == null) { original = store.BackupPath; return true; }
-		int? white = store.Load()?.TextTargetRva ?? (install.Version == "3.0.4.27" ? Patcher.VerifiedTextTargetRva : null);
-		if (Patcher.Unpatch(installed, white) is { } rebuilt) { store.EnsureDir(); File.WriteAllBytes(store.BackupPath, rebuilt); original = store.BackupPath; return true; }
-		return false;
+		var installed = File.ReadAllBytes(original);
+		if (IsOriginal(installed)) {
+			store.EnsureDir();
+			File.WriteAllBytes(store.BackupPath, installed);
+			return true;
+		}
+		if (!Patcher.IsPatched(installed)) return false;
+		var saved = store.Load();
+		bool known = install.Version == "3.0.4.27";
+		bool matched = saved?.Hash == Patcher.Sha256(installed);
+		if (File.Exists(store.BackupPath)) {
+			var backup = File.ReadAllBytes(store.BackupPath);
+			if (IsOriginal(backup) && (known || (matched && saved?.OriginalHash == Patcher.Sha256(backup)))) {
+				original = store.BackupPath;
+				return true;
+			}
+		}
+		int? white = known ? Patcher.VerifiedTextTargetRva : matched ? saved?.TextTargetRva : null;
+		if (Patcher.Unpatch(installed, white) is not { } rebuilt || !IsOriginal(rebuilt)) return false;
+		if (!known && saved?.OriginalHash != null && saved.OriginalHash != Patcher.Sha256(rebuilt)) return false;
+		store.EnsureDir();
+		File.WriteAllBytes(store.BackupPath, rebuilt);
+		original = store.BackupPath;
+		return true;
 	}
 
 	void RestoreClick(object sender, RoutedEventArgs e) {
 		if (!install.Found) return;
-		if (Patcher.ReadStyle(File.ReadAllBytes(install.RendererPath)) == null) { ShowNotice("当前已经是腾讯原版。", true); return; }
-		if (!EnsureOriginal(out var original)) { ShowNotice("没有可用的原版文件，无法恢复。请重新安装微信输入法。", false); return; }
+		if (IsOriginal(File.ReadAllBytes(install.RendererPath))) { ShowNotice("当前已经是腾讯原版。", true); return; }
+		if (!EnsureOriginal(out var original)) return;
 		var expect = Patcher.Sha256(File.ReadAllBytes(original));
 		ApplyButton.IsEnabled = RestoreButton.IsEnabled = false;
 		try {

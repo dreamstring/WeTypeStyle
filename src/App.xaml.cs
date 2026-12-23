@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Windows;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -8,6 +9,26 @@ namespace WeTypeStyle;
 
 public partial class App : Application {
 	public static ImageSource? IconSource { get; private set; }
+
+	EventWaitHandle? showPanel;
+	RegisteredWaitHandle? activation;
+	bool FirstPanel() {
+		showPanel = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\WeTypeStyle.Panel", out bool first);
+		if (!first) { showPanel.Set(); Shutdown(); return false; }
+		activation = ThreadPool.RegisterWaitForSingleObject(showPanel, (_, _) => Dispatcher.BeginInvoke(() => {
+			if (MainWindow is not { } window) return;
+			window.Show();
+			if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+			window.Activate();
+		}), null, Timeout.Infinite, false);
+		return true;
+	}
+	protected override void OnExit(ExitEventArgs e) {
+		UMode.Stop();
+		activation?.Unregister(null);
+		showPanel?.Dispose();
+		base.OnExit(e);
+	}
 
 	protected override void OnStartup(StartupEventArgs e) {
 		base.OnStartup(e);
@@ -41,6 +62,9 @@ public partial class App : Application {
 			Shutdown();
 			return;
 }
+		if (!FirstPanel()) return;
+		ShutdownMode = ShutdownMode.OnMainWindowClose;
+		UMode.LoadSettings();
 		var main = new MainWindow();
 		main.Show();
 		UMode.Start();

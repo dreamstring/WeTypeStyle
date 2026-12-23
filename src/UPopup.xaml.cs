@@ -31,7 +31,7 @@ public partial class UPopup : Window {
 	}
 
 	public void Render(string code, List<string> candidates, int page, int pageSize, string? help) {
-		InputText.Text = "u" + code; Candidates = candidates; Page = page;
+		InputText.Text = code.Length == 3 && code[0] == 'u' && UData.Symbols.ContainsKey(code[1..]) ? "uu'" + code[1..] : "u" + code; Candidates = candidates; Page = page;
 		bool hasList = candidates.Count > 0;
 		HelpText.Visibility = hasList ? Visibility.Collapsed : Visibility.Visible;
 		HelpText.Text = help ?? "";
@@ -43,7 +43,7 @@ public partial class UPopup : Window {
 			var sp = new StackPanel { Orientation = Orientation.Horizontal };
 			if (i < pageItems.Count) {
 				sp.Children.Add(new TextBlock { Text = (i + 1).ToString(), FontSize = 12, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x8A, 0x8F, 0x98)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
-				sp.Children.Add(new TextBlock { Text = pageItems[i], FontSize = 20, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1B, 0x1F, 0x24)), VerticalAlignment = VerticalAlignment.Center });
+				sp.Children.Add(new TextBlock { Text = pageItems[i], TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 61, FontSize = 20, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1B, 0x1F, 0x24)), VerticalAlignment = VerticalAlignment.Center });
 			}
 			cell.Child = sp; Grid.Children.Add(cell);
 		}

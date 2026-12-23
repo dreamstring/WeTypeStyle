@@ -180,7 +180,7 @@ public static class Patcher {
 }
 
 
-public sealed record SavedState(string Hash, Style Style, DateTime AppliedUtc, int? TextTargetRva = null);
+public sealed record SavedState(string Hash, Style Style, DateTime AppliedUtc, int? TextTargetRva = null, string? OriginalHash = null);
 
 public class StateStore {
 	readonly string dir;
