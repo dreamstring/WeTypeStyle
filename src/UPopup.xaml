@@ -4,26 +4,26 @@
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" Topmost="True"
         ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize" SizeToContent="Height"
         Width="336" FontFamily="Microsoft YaHei UI" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
-    <Border Background="#2B2B2B" BorderBrush="#444444" BorderThickness="1" CornerRadius="8" Padding="10,8,10,10">
+    <Border x:Name="PanelFrame" BorderThickness="1" CornerRadius="8" Padding="10,8,10,10">
         <Border.Effect>
             <DropShadowEffect BlurRadius="14" ShadowDepth="2" Direction="270" Opacity="0.16" Color="#000000"/>
         </Border.Effect>
         <StackPanel>
             <Grid>
-                <Border Background="#383838" CornerRadius="5" Padding="8,4" HorizontalAlignment="Left" MinWidth="96" MaxWidth="220">
+                <Border x:Name="InputFrame" CornerRadius="5" Padding="8,4" HorizontalAlignment="Left" MinWidth="96" MaxWidth="220">
                     <StackPanel Orientation="Horizontal">
                         <Rectangle x:Name="AccentLine" Width="3" Height="16" RadiusX="1.5" RadiusY="1.5" Margin="0,0,6,0"/>
-                        <TextBlock x:Name="InputText" TextTrimming="CharacterEllipsis" MaxWidth="194" FontSize="15" Foreground="#F2F2F2" Text="u"/>
+                        <TextBlock x:Name="InputText" TextTrimming="CharacterEllipsis" MaxWidth="194" FontSize="15" Text="u"/>
                     </StackPanel>
                 </Border>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Button x:Name="PrevBtn" Content="‹" Click="PrevClick" Style="{StaticResource {x:Type Button}}" Padding="8,2" MinWidth="0" Margin="0,0,6,0" FontSize="14" BorderBrush="#484848" Background="#373737" Foreground="#EEEEEE"/>
-                    <Button x:Name="NextBtn" Content="›" Click="NextClick" Style="{StaticResource {x:Type Button}}" Padding="8,2" MinWidth="0" FontSize="14" BorderBrush="#484848" Background="#373737" Foreground="#EEEEEE"/>
+                    <Button x:Name="PrevBtn" Content="‹" Click="PrevClick" Style="{StaticResource {x:Type Button}}" Padding="8,2" MinWidth="0" Margin="0,0,6,0" FontSize="14"/>
+                    <Button x:Name="NextBtn" Content="›" Click="NextClick" Style="{StaticResource {x:Type Button}}" Padding="8,2" MinWidth="0" FontSize="14"/>
                 </StackPanel>
             </Grid>
-            <TextBlock x:Name="HelpText" TextWrapping="Wrap" FontSize="13" LineHeight="20" Foreground="#D5D5D5" Margin="2,8,2,0" MaxWidth="312" HorizontalAlignment="Left"/>
+            <TextBlock x:Name="HelpText" TextWrapping="Wrap" FontSize="13" LineHeight="20" Margin="2,8,2,0" MaxWidth="312" HorizontalAlignment="Left"/>
             <UniformGrid x:Name="Grid" Columns="3" Rows="0" Margin="0,8,0,0" Visibility="Collapsed"/>
-            <TextBlock x:Name="PageText" FontSize="11" Foreground="#BFBFBF" Margin="2,6,0,0" Visibility="Collapsed" HorizontalAlignment="Right"/>
+            <TextBlock x:Name="PageText" FontSize="11" Margin="2,6,0,0" Visibility="Collapsed" HorizontalAlignment="Right"/>
         </StackPanel>
     </Border>
 </Window>

@@ -50,6 +50,7 @@ public static class UMode {
 	[StructLayout(LayoutKind.Explicit)] struct UNION { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
 	[StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public UNION u; }
 
+	internal static void UpdateTheme(bool dark) => popup?.ApplyTheme(dark);
 	public static bool Enabled => Current.OnU || Current.Hotkey;
 	public static bool Active => hook != IntPtr.Zero && Enabled;
 

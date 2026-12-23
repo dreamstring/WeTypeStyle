@@ -62,7 +62,7 @@ public sealed class UData {
 		help = null;
 		if (code.Length == 0) { help = Help; return new(); }
 		if (code == "u") {
-			help = "符号模式：uudw 单位 · uuxh 序号 · uuts 特殊 · uubd 标点 · uujh 几何 · uusz 数字 · uuzm 字母";
+			help = "符号模式：uudw 单位，uuxh 序号，uuts 特殊，uubd 标点，uujh 几何，uusz 数字，uuzm 字母";
 			return new();
 		}
 		if (code[0] == 'u') {

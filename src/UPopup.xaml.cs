@@ -19,6 +19,7 @@ public partial class UPopup : Window {
 
 	public UPopup() {
 		InitializeComponent();
+		ApplyTheme(NativeTheme.Dark ?? false);
 		SizeChanged += (_, _) => Place();
 		SourceInitialized += (_, _) => { var h = new WindowInteropHelper(this).Handle; SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW); };
 	}
@@ -28,6 +29,7 @@ public partial class UPopup : Window {
 	[StructLayout(LayoutKind.Sequential)] struct Bounds { public int Left, Top, Right, Bottom; }
 	Rect anchor;
 	public void ShowAt(Rect caret) {
+		if (!IsVisible) { ApplyTheme(NativeTheme.Dark ?? false); NativeTheme.Refresh(); }
 		anchor = caret;
 		if (!IsVisible) Show();
 		UpdateLayout();
@@ -45,6 +47,25 @@ public partial class UPopup : Window {
 		x = Math.Clamp(x, work.Left, Math.Max(work.Left, work.Right - w));
 		y = Math.Clamp(y, work.Top, Math.Max(work.Top, work.Bottom - h));
 		if (x != r.Left || y != r.Top) SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, 0x15);
+	}
+
+	readonly SolidColorBrush normal = new(), muted = new();
+	bool? darkTheme;
+	internal void ApplyTheme(bool dark) {
+		if (darkTheme == dark) return;
+		darkTheme = dark;
+		static SolidColorBrush Gray(byte value) => new(System.Windows.Media.Color.FromRgb(value, value, value));
+		PanelFrame.Background = dark ? Gray(43) : Brushes.White;
+		PanelFrame.BorderBrush = dark ? Gray(68) : Gray(217);
+		InputFrame.Background = dark ? Gray(56) : Gray(243);
+		normal.Color = (dark ? Brushes.WhiteSmoke : Gray(40)).Color;
+		muted.Color = (dark ? Brushes.Silver : Gray(102)).Color;
+		InputText.Foreground = normal;
+		HelpText.Foreground = dark ? Gray(213) : Gray(51);
+		PageText.Foreground = muted;
+		PrevBtn.Background = NextBtn.Background = dark ? Gray(55) : Brushes.White;
+		PrevBtn.BorderBrush = NextBtn.BorderBrush = dark ? Gray(72) : Gray(220);
+		PrevBtn.Foreground = NextBtn.Foreground = normal;
 	}
 
 	public static Style Selection { get; set; } = new Style(Color.FromHex("#EEEEEE"), Color.FromHex("#141414"));
@@ -66,8 +87,8 @@ public partial class UPopup : Window {
 			var cell = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(2), Background = i == 0 ? selected : Brushes.Transparent };
 			var sp = new StackPanel { Orientation = Orientation.Horizontal };
 			if (i < pageItems.Count) {
-				sp.Children.Add(new TextBlock { Text = (i + 1).ToString(), FontSize = 12, Foreground = i == 0 ? ink : Brushes.Silver, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
-				sp.Children.Add(new TextBlock { Text = pageItems[i], TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 61, FontSize = 20, Foreground = i == 0 ? ink : Brushes.WhiteSmoke, VerticalAlignment = VerticalAlignment.Center });
+				sp.Children.Add(new TextBlock { Text = (i + 1).ToString(), FontSize = 12, Foreground = i == 0 ? ink : muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+				sp.Children.Add(new TextBlock { Text = pageItems[i], TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 61, FontSize = 20, Foreground = i == 0 ? ink : normal, VerticalAlignment = VerticalAlignment.Center });
 			}
 			cell.Child = sp; Grid.Children.Add(cell);
 		}

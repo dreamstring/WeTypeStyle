@@ -17,7 +17,7 @@ static class EyedropperOverlay {
 		SetProcessDpiAwarenessContext((IntPtr)(-4));
 		var layer = new Window { WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(1, 0, 0, 0)), Topmost = true, Cursor = Cursors.Cross, ShowInTaskbar = false, WindowState = WindowState.Maximized, ShowActivated = true };
 		var ring = new Ellipse { Width = 36, Height = 36, Stroke = Brushes.White, StrokeThickness = 3, IsHitTestVisible = false };
-		var label = new System.Windows.Controls.TextBlock { Text = "点击取色 · Esc 取消", Foreground = Brushes.White, Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(200, 0, 0, 0)), Padding = new Thickness(8, 4, 8, 4), FontSize = 12, IsHitTestVisible = false };
+		var label = new System.Windows.Controls.TextBlock { Text = "点击取色，Esc 取消", Foreground = Brushes.White, Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(200, 0, 0, 0)), Padding = new Thickness(8, 4, 8, 4), FontSize = 12, IsHitTestVisible = false };
 		var canvas = new System.Windows.Controls.Canvas();
 		canvas.Children.Add(ring); canvas.Children.Add(label);
 		layer.Content = canvas;
@@ -35,7 +35,7 @@ static class EyedropperOverlay {
 			System.Windows.Controls.Canvas.SetLeft(ring, p.X - 18); System.Windows.Controls.Canvas.SetTop(ring, p.Y - 18);
 			ring.Fill = new SolidColorBrush(c);
 			System.Windows.Controls.Canvas.SetLeft(label, p.X + 24); System.Windows.Controls.Canvas.SetTop(label, p.Y - 14);
-			label.Text = "#" + c.R.ToString("X2") + c.G.ToString("X2") + c.B.ToString("X2") + "   点击取色 · Esc 取消";
+			label.Text = "#" + c.R.ToString("X2") + c.G.ToString("X2") + c.B.ToString("X2") + "   点击取色，Esc 取消";
 		};
 		canvas.MouseLeftButtonDown += (_, e) => { result = Sample(e.GetPosition(canvas)); layer.Close(); };
 		layer.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) layer.Close(); };

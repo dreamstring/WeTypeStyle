@@ -6,7 +6,6 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using System.Runtime.InteropServices;
-using Microsoft.Win32;
 
 namespace WeTypeStyle;
 
@@ -27,7 +26,7 @@ public partial class MainWindow : Window {
 	void UpdateUStatus() {
 		UTryButton.IsEnabled = UMode.Active && UMode.DataReady;
 		UStatus.Text = !UMode.Enabled ? "已关闭" : !UMode.Active ? "未能启动" :
-			!UMode.DataReady ? "加载中…" : UMode.Current.OnU ? "已启用 · u" : "仅快捷键";
+			!UMode.DataReady ? "加载中…" : UMode.Current.OnU ? "已启用，按 u 打开" : "仅快捷键";
 	}
 
 	public MainWindow() {
@@ -48,7 +47,7 @@ public partial class MainWindow : Window {
 			} catch { }
 		};
 		Closed += (_, _) => tsf.Dispose();
-		// The renderer follows the Windows app theme (AppsUseLightTheme) unless its own theme is forced.
+		// WeType can override the Windows application theme.
 		themeTimer.Tick += (_, _) => UpdateThemeEmphasis(); themeTimer.Start(); UpdateThemeEmphasis();
 		BgHex.Text = PresetGrayBg.ToHex(); TextHex.Text = PresetGrayText.ToHex();
 		var saved = store.Load();
@@ -90,13 +89,10 @@ public partial class MainWindow : Window {
 
 	void TestGotFocus(object sender, RoutedEventArgs e) { if (stripWords.Length > 0) ShowStrip(stripWords, stripSel); }
 
-	static bool SystemIsDark() {
-		try { using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"); return k?.GetValue("AppsUseLightTheme") is int v && v == 0; }
-		catch { return false; }
-	}
 	void UpdateThemeEmphasis() {
-		bool dark = SystemIsDark();
-		PreviewLabel.Text = dark ? "预览 · 当前系统为深色" : "预览 · 当前系统为浅色";
+		if (IsVisible || UMode.Open || NativeTheme.Dark == null) NativeTheme.Refresh();
+		bool dark = NativeTheme.Dark ?? false;
+		PreviewLabel.Text = NativeTheme.Dark == null ? "预览" : dark ? "预览，输入法为深色" : "预览，输入法为浅色";
 		PreviewLightBorder.Opacity = dark ? 0.4 : 1; PreviewDarkBorder.Opacity = dark ? 1 : 0.4;
 	}
 	void TestLostFocus(object sender, RoutedEventArgs e) => Strip.Visibility = Visibility.Collapsed;
@@ -107,7 +103,7 @@ public partial class MainWindow : Window {
 		var menu = new System.Windows.Forms.ContextMenuStrip();
 		menu.Items.Add("打开样式面板", null, (_, _) => { Show(); Activate(); WindowState = WindowState.Normal; });
 		menu.Items.Add("退出", null, (_, _) => { exiting = true; Close(); });
-		tray = new System.Windows.Forms.NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)!, Text = "WeType Style · U 模式", ContextMenuStrip = menu, Visible = true };
+		tray = new System.Windows.Forms.NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)!, Text = "WeType Style，U 模式", ContextMenuStrip = menu, Visible = true };
 		tray.DoubleClick += (_, _) => { Show(); Activate(); WindowState = WindowState.Normal; };
 	}
 	protected override void OnClosing(System.ComponentModel.CancelEventArgs e) {
@@ -202,11 +198,11 @@ public partial class MainWindow : Window {
 		bool patched = Patcher.IsPatched(data);
 		installedStyle = Patcher.ReadStyle(data) ?? new Style(OriginalGreen, OriginalWhite);
 		UPopup.Selection = patched ? installedStyle : new Style(PresetGrayBg, PresetGrayText);
-		StatusPill.Text = $"{install.Version} · {(patched ? "已定制" : "腾讯原版")}{(install.Version == "3.0.4.27" ? "" : " · 未验证版本")}";
-		StateText.Text = patched ? $"已定制 · 底色 {installedStyle.BgHex} · 文字 {installedStyle.TextHex}" : Patcher.DescribeState(sha, store);
+		StatusPill.Text = $"{install.Version}，{(patched ? "已定制" : "腾讯原版")}{(install.Version == "3.0.4.27" ? "" : "，未验证版本")}";
+		StateText.Text = patched ? $"已定制，底色 {installedStyle.BgHex}，文字 {installedStyle.TextHex}" : Patcher.DescribeState(sha, store);
 		if (sync && installedStyle != null) { BgHex.Text = installedStyle.BgHex; TextHex.Text = installedStyle.TextHex; }
 		var saved = store.Load();
-		FooterText.Text = $"渲染器 SHA-256 {sha[..16]}…\n备份 {(File.Exists(store.BackupPath) ? "已保存" : "尚未保存")} · 上次应用 {(saved?.AppliedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "无")}";
+		FooterText.Text = $"渲染器 SHA-256 {sha[..16]}…\n备份 {(File.Exists(store.BackupPath) ? "已保存" : "尚未保存")}，上次应用 {(saved?.AppliedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "无")}";
 	}
 
 	void ApplyClick(object sender, RoutedEventArgs e) {

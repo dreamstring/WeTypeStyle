@@ -174,7 +174,7 @@ public static class Patcher {
 	public static string DescribeState(string installedSha, StateStore store) {
 		if (installedSha == VerifiedOriginalSha256) return "腾讯原版";
 		var s = store.Load();
-		if (s != null && string.Equals(s.Hash, installedSha, StringComparison.OrdinalIgnoreCase)) return $"已定制 · 底色 {s.Style.BgHex} · 文字 {s.Style.TextHex}";
+		if (s != null && string.Equals(s.Hash, installedSha, StringComparison.OrdinalIgnoreCase)) return $"已定制，底色 {s.Style.BgHex}，文字 {s.Style.TextHex}";
 		return "已定制（由其他方式修改）";
 	}
 }
