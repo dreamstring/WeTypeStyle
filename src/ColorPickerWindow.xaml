@@ -1,0 +1,65 @@
+<Window x:Class="WeTypeStyle.ColorPickerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="选择颜色" SizeToContent="WidthAndHeight" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="#FFFFFF" FontFamily="Microsoft YaHei UI" UseLayoutRounding="True">
+    <StackPanel Margin="18" MinWidth="306">
+        <Grid Width="272" Height="180" HorizontalAlignment="Center" x:Name="SvCanvas" Cursor="Cross" Background="#FF0000" MouseLeftButtonDown="SvDown" MouseMove="SvMove">
+            <Rectangle>
+                <Rectangle.Fill>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Color="#FFFFFFFF" Offset="0"/><GradientStop Color="#00FFFFFF" Offset="1"/>
+                    </LinearGradientBrush>
+                </Rectangle.Fill>
+            </Rectangle>
+            <Rectangle>
+                <Rectangle.Fill>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#00000000" Offset="0"/><GradientStop Color="#FF000000" Offset="1"/>
+                    </LinearGradientBrush>
+                </Rectangle.Fill>
+            </Rectangle>
+            <Canvas x:Name="SvCursorLayer" IsHitTestVisible="False">
+                <Ellipse x:Name="SvCursor" Width="14" Height="14" Stroke="White" StrokeThickness="2"/>
+            </Canvas>
+        </Grid>
+        <Grid Width="272" Height="16" Margin="0,14,0,0" HorizontalAlignment="Center" x:Name="HueBar" Cursor="Cross" MouseLeftButtonDown="HueDown" MouseMove="HueMove">
+            <Rectangle RadiusX="3" RadiusY="3">
+                <Rectangle.Fill>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Color="#FF0000" Offset="0"/><GradientStop Color="#FFFF00" Offset="0.167"/>
+                        <GradientStop Color="#00FF00" Offset="0.333"/><GradientStop Color="#00FFFF" Offset="0.5"/>
+                        <GradientStop Color="#0000FF" Offset="0.667"/><GradientStop Color="#FF00FF" Offset="0.833"/>
+                        <GradientStop Color="#FF0000" Offset="1"/>
+                    </LinearGradientBrush>
+                </Rectangle.Fill>
+            </Rectangle>
+            <Canvas x:Name="HueLayer" IsHitTestVisible="False">
+                <Rectangle x:Name="HueCursor" Width="6" Height="16" Fill="White" Stroke="#60000000"/>
+            </Canvas>
+        </Grid>
+        <StackPanel Margin="0,16,0,0">
+            <StackPanel Orientation="Horizontal">
+                <Border x:Name="NewSwatch" Width="34" Height="30" CornerRadius="4" BorderBrush="#D5D9DE" BorderThickness="1"/>
+                <Border x:Name="OldSwatch" Width="34" Height="30" CornerRadius="4" BorderBrush="#D5D9DE" BorderThickness="1" Margin="4,0,0,0"/>
+                <TextBox x:Name="HexBox" Width="96" Height="30" VerticalContentAlignment="Center" FontFamily="Cascadia Mono, Consolas" FontSize="13" Margin="10,0,0,0" MaxLength="7" TextChanged="HexChanged"/>
+                <Button Content="吸色" Padding="12,5" Margin="10,0,0,0" MinWidth="0" Click="PickClick"/>
+            </StackPanel>
+            <Grid Margin="0,10,0,0">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="H" Foreground="#6B7280" FontSize="12" VerticalAlignment="Center"/>
+                    <TextBox x:Name="HBox" Width="40" Height="26" VerticalContentAlignment="Center" FontFamily="Cascadia Mono, Consolas" FontSize="12" Margin="4,0,6,0" TextChanged="HslChanged" MaxLength="3"/>
+                    <TextBlock Text="S" Foreground="#6B7280" FontSize="12" VerticalAlignment="Center"/>
+                    <TextBox x:Name="SBox" Width="40" Height="26" VerticalContentAlignment="Center" FontFamily="Cascadia Mono, Consolas" FontSize="12" Margin="4,0,6,0" TextChanged="HslChanged" MaxLength="3"/>
+                    <TextBlock Text="L" Foreground="#6B7280" FontSize="12" VerticalAlignment="Center"/>
+                    <TextBox x:Name="LBox" Width="40" Height="26" VerticalContentAlignment="Center" FontFamily="Cascadia Mono, Consolas" FontSize="12" Margin="4,0,0,0" TextChanged="HslChanged" MaxLength="3"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Button Content="确定" Style="{StaticResource Primary}" MinWidth="0" Padding="14,5" Click="OkClick"/>
+                <Button Content="取消" MinWidth="0" Padding="14,5" Margin="8,0,0,0" Click="CancelClick"/>
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </StackPanel>
+</Window>

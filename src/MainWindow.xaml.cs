@@ -1,0 +1,225 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+
+namespace WeTypeStyle;
+
+public partial class MainWindow : Window {
+	static readonly Color PresetGrayBg = Color.FromHex("#EEEEEE"), PresetGrayText = Color.FromHex("#141414");
+	static readonly Color PresetBlueBg = Color.FromHex("#DCE8FF"), PresetBlueText = Color.FromHex("#0B3D91");
+	static readonly Color OriginalGreen = Color.FromHex("#00B176"), OriginalWhite = Color.FromHex("#FFFFFF");
+
+	readonly WeTypeInstall install = new();
+	readonly StateStore store = new();
+	Style? installedStyle;
+	readonly DispatcherTimer noticeTimer = new() { Interval = TimeSpan.FromSeconds(7) };
+	readonly DispatcherTimer themeTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+	readonly TsfCandidateInput tsf = new();
+	string[] stripWords = Array.Empty<string>(); int stripSel;
+
+	public MainWindow() {
+		InitializeComponent();
+		Icon = App.IconSource;
+		noticeTimer.Tick += (_, _) => Notice.Visibility = Visibility.Collapsed;
+		Refresh(true);
+		Loaded += (_, _) => {
+			try {
+				tsf.Ready = () => IsLoaded && TestBox.IsFocused && IsActive;
+				tsf.Display = (words, index) => Dispatcher.BeginInvoke(() => ShowStrip(words, index));
+				tsf.Start();
+			} catch { }
+		};
+		Closed += (_, _) => tsf.Dispose();
+		// The renderer follows the Windows app theme (AppsUseLightTheme) unless its own theme is forced.
+		themeTimer.Tick += (_, _) => UpdateThemeEmphasis(); themeTimer.Start(); UpdateThemeEmphasis();
+		BgHex.Text = PresetGrayBg.ToHex(); TextHex.Text = PresetGrayText.ToHex();
+		var saved = store.Load();
+		if (installedStyle != null) {
+			BgHex.Text = installedStyle.BgHex; TextHex.Text = installedStyle.TextHex;
+		} else if (saved != null) {
+			BgHex.Text = saved.Style.BgHex; TextHex.Text = saved.Style.TextHex;
+		}
+	}
+
+	void OpenPicker(object sender, MouseButtonEventArgs e) => OpenPickerFor(ReferenceEquals(sender, TextSwatch) || ReferenceEquals(sender, TextHex) ? TextHex : BgHex);
+
+	void ShowNotice(string text, bool ok) {
+		NoticeText.Text = text;
+		Notice.Background = new SolidColorBrush(ok ? Color.FromHex("#EEF7F1").ToMedia() : Color.FromHex("#FBEEEE").ToMedia());
+		NoticeText.Foreground = new SolidColorBrush(ok ? Color.FromHex("#1B7F4B").ToMedia() : Color.FromHex("#A33A3A").ToMedia());
+		Notice.Visibility = Visibility.Visible;
+		noticeTimer.Stop(); noticeTimer.Start();
+	}
+
+	void OpenPickerFor(TextBox box) {
+		var start = TryParse(box.Text) ?? new Color(0, 0, 0);
+		var before = box.Text;
+		var picker = new ColorPickerWindow(start.ToMedia()) { Owner = this };
+		// Live: every change in the picker updates the swatch, preview and test strip immediately; cancel restores.
+		picker.ColorChanged += c => box.Text = "#" + c.R.ToString("X2") + c.G.ToString("X2") + c.B.ToString("X2");
+		if (picker.ShowDialog() != true) box.Text = before;
+	}
+
+	void PresetChecked(object sender, RoutedEventArgs e) {
+		if (BgHex == null) return;
+		if (PresetGray.IsChecked == true) { BgHex.Text = PresetGrayBg.ToHex(); TextHex.Text = PresetGrayText.ToHex(); }
+		else if (PresetBlue.IsChecked == true) { BgHex.Text = PresetBlueBg.ToHex(); TextHex.Text = PresetBlueText.ToHex(); }
+	}
+
+	Color ParseBg() => TryParse(BgHex.Text) ?? PresetGrayBg;
+	Color ParseText() => TryParse(TextHex.Text) ?? PresetGrayText;
+	static Color? TryParse(string s) { try { return Color.FromHex(s); } catch { return null; } }
+
+	void TestGotFocus(object sender, RoutedEventArgs e) { if (stripWords.Length > 0) ShowStrip(stripWords, stripSel); }
+
+	static bool SystemIsDark() {
+		try { using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"); return k?.GetValue("AppsUseLightTheme") is int v && v == 0; }
+		catch { return false; }
+	}
+	void UpdateThemeEmphasis() {
+		bool dark = SystemIsDark();
+		PreviewLabel.Text = dark ? "预览 · 当前系统为深色" : "预览 · 当前系统为浅色";
+		PreviewLightBorder.Opacity = dark ? 0.4 : 1; PreviewDarkBorder.Opacity = dark ? 1 : 0.4;
+	}
+	void TestLostFocus(object sender, RoutedEventArgs e) => Strip.Visibility = Visibility.Collapsed;
+
+	void ShowStrip(string[] words, int index) {
+		stripWords = words; stripSel = index;
+		StripPanel.Children.Clear();
+		if (words.Length == 0 || !TestBox.IsFocused) { Strip.Visibility = Visibility.Collapsed; return; }
+		var bg = ParseBg(); var tx = ParseText();
+		for (int i = 0; i < words.Length; i++) {
+			var border = (Border)Item(i + 1, words[i], i == index, bg, tx, dark: false);
+			border.Cursor = Cursors.Hand;
+			int n = i + 1;
+			border.MouseLeftButtonUp += (_, _) => PickDigit(n);
+			StripPanel.Children.Add(border);
+		}
+		AppendBarTail(StripPanel, false);
+		Strip.Visibility = Visibility.Visible;
+	}
+	[DllImport("user32")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+	void PickDigit(int n) {
+		if (n < 1 || n > 9 || !TestBox.IsFocused || !IsActive) return;
+		TestBox.Focus();
+		byte vk = (byte)('0' + n);
+		keybd_event(vk, 0, 0, UIntPtr.Zero); keybd_event(vk, 0, 2, UIntPtr.Zero);
+	}
+
+	void HexChanged(object sender, TextChangedEventArgs e) {
+		var bg = ParseBg(); var tx = ParseText();
+		BgSwatch.Background = new SolidColorBrush(bg.ToMedia());
+		TextSwatch.Background = new SolidColorBrush(tx.ToMedia());
+		PresetCustom.IsChecked = !(bg == PresetGrayBg && tx == PresetGrayText) && !(bg == PresetBlueBg && tx == PresetBlueText);
+		PreviewLight.Children.Clear(); PreviewDark.Children.Clear();
+		PreviewLight.Children.Clear(); PreviewDark.Children.Clear();
+		for (int i = 0; i < SampleWords.Length; i++) {
+			PreviewLight.Children.Add(Item(i + 1, SampleWords[i], i == 0, bg, tx, dark: false));
+			PreviewDark.Children.Add(Item(i + 1, SampleWords[i], i == 0, bg, tx, dark: true));
+		}
+		AppendBarTail(PreviewLight, false); AppendBarTail(PreviewDark, true);
+		if (stripWords.Length > 0) ShowStrip(stripWords, stripSel);
+	}
+
+	// Geometry measured from the native bar (3.0.4.27): 1px #D9D9D9 border, 5px outer padding, 33px items,
+	// 15px text, 6px number gap, 9px item padding. Values here are DIPs (physical / 1.5).
+	static System.Windows.Media.Color Media(byte r, byte g, byte b) => System.Windows.Media.Color.FromRgb(r, g, b);
+	static FrameworkElement Item(int number, string word, bool selected, Color bg, Color tx, bool dark) {
+		var plain = new SolidColorBrush(dark ? Media(0xFF, 0xFF, 0xFF) : Media(0x33, 0x33, 0x33));
+		var numberBrush = selected ? new SolidColorBrush(tx.ToMedia()) : new SolidColorBrush(dark ? Media(0x9A, 0x9A, 0x9A) : Media(0x66, 0x66, 0x66));
+		var panel = new StackPanel { Orientation = Orientation.Horizontal };
+		panel.Children.Add(new TextBlock { Text = number.ToString(), FontSize = 15, Foreground = numberBrush, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0) });
+		panel.Children.Add(new TextBlock { Text = word, FontSize = 15, Foreground = selected ? new SolidColorBrush(tx.ToMedia()) : plain, VerticalAlignment = VerticalAlignment.Center });
+		var border = new Border { Child = panel, Padding = new Thickness(8, 0, 8, 0), Height = 22, Margin = new Thickness(0, 0, 2, 0), CornerRadius = new CornerRadius(4) };
+		if (selected) border.Background = new SolidColorBrush(bg.ToMedia());
+		return border;
+	}
+	static void AppendBarTail(StackPanel bar, bool dark) {
+		var icon = new SolidColorBrush(dark ? Media(0x9A, 0x9A, 0x9A) : Media(0x88, 0x88, 0x88));
+		bar.Children.Add(new TextBlock { Text = "\uE70D", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 8, Foreground = icon, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 18, 0) });
+		bar.Children.Add(new Rectangle { Width = 1, Height = 12, Fill = new SolidColorBrush(Media(0xA4, 0xA4, 0xA4)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) });
+		var grid = new Canvas { Width = 12, Height = 12, VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent };
+		foreach (var (x, y) in new[] { (0.0, 0.0), (7.0, 0.0), (0.0, 7.0), (7.0, 7.0) })
+		{
+			var sq = new Rectangle { Width = 5, Height = 5, Fill = icon, RadiusX = 1, RadiusY = 1 };
+			Canvas.SetLeft(sq, x); Canvas.SetTop(sq, y); grid.Children.Add(sq);
+		}
+		bar.Children.Add(grid);
+	}
+	static readonly string[] SampleWords = { "血洗", "学习", "学希", "学系", "血系", "学戏" };
+	void Refresh(bool sync = false) {
+		installedStyle = null;
+		if (!install.Found) {
+			StatusPill.Text = "未找到微信输入法";
+			StateText.Text = "请在安装微信输入法后重新打开本面板。";
+			ApplyButton.IsEnabled = RestoreButton.IsEnabled = false;
+			return;
+		}
+		var data = File.ReadAllBytes(install.RendererPath);
+		var sha = Patcher.Sha256(data);
+		bool patched = Patcher.IsPatched(data);
+		installedStyle = Patcher.ReadStyle(data) ?? new Style(OriginalGreen, OriginalWhite);
+		StatusPill.Text = $"{install.Version} · {(patched ? "已定制" : "腾讯原版")}{(install.Version == "3.0.4.27" ? "" : " · 未验证版本")}";
+		StateText.Text = patched ? $"已定制 · 底色 {installedStyle.BgHex} · 文字 {installedStyle.TextHex}" : Patcher.DescribeState(sha, store);
+		if (sync && installedStyle != null) { BgHex.Text = installedStyle.BgHex; TextHex.Text = installedStyle.TextHex; }
+		var saved = store.Load();
+		FooterText.Text = $"渲染器 SHA-256 {sha[..16]}…\n备份 {(File.Exists(store.BackupPath) ? "已保存" : "尚未保存")} · 上次应用 {(saved?.AppliedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "无")}";
+	}
+
+	void ApplyClick(object sender, RoutedEventArgs e) {
+		if (!install.Found) return;
+		var style = new Style(ParseBg(), ParseText());
+		if (!EnsureOriginal(out var original)) { ShowNotice("找不到可用的腾讯原版渲染器。请先重新安装微信输入法，或手动恢复原版后再试。", false); return; }
+
+		byte[] build;
+		int textTarget;
+		try { var o = File.ReadAllBytes(original); build = Patcher.Build(o, style); textTarget = Patcher.ReadTextTarget(o); }
+		catch (Exception ex) { ShowNotice(ex.Message, false); return; }
+		store.EnsureDir(); File.WriteAllBytes(store.BuildPath, build);
+		var expect = Patcher.Sha256(build);
+		var sync = false; ApplyButton.IsEnabled = RestoreButton.IsEnabled = false;
+		try {
+			var result = Injector.LaunchElevated(false, store.BuildPath, install.RendererPath, store.ResultPath);
+			if (result == "OK " + expect) {
+				store.Save(new SavedState(expect, style, DateTime.UtcNow, textTarget));
+				ShowNotice(install.Version == "3.0.4.27" ? "已应用，输入几个字就能看到新的候选条。" : $"已应用到 {install.Version}。这个版本尚未经过实机验证，如果候选条显示异常，请立即点“恢复原版”。", true);
+				sync = true;
+			}
+			else ShowNotice(result.StartsWith("OK") ? "文件已替换，但校验值不一致，建议恢复原版。" : result.Substring(4), false);
+		} finally { ApplyButton.IsEnabled = RestoreButton.IsEnabled = true; Refresh(sync); }
+	}
+
+	// Makes sure a pristine Tencent renderer is available: the installed one, an earlier backup,
+	// or a reconstruction by reversing this panel's own patch.
+	bool EnsureOriginal(out string original) {
+		original = install.RendererPath;
+		var installed = File.ReadAllBytes(install.RendererPath);
+		if (Patcher.ReadStyle(installed) == null) return true;   // not patched by us: treat as original
+		if (File.Exists(store.BackupPath) && Patcher.ReadStyle(File.ReadAllBytes(store.BackupPath)) == null) { original = store.BackupPath; return true; }
+		int? white = store.Load()?.TextTargetRva ?? (install.Version == "3.0.4.27" ? Patcher.VerifiedTextTargetRva : null);
+		if (Patcher.Unpatch(installed, white) is { } rebuilt) { store.EnsureDir(); File.WriteAllBytes(store.BackupPath, rebuilt); original = store.BackupPath; return true; }
+		return false;
+	}
+
+	void RestoreClick(object sender, RoutedEventArgs e) {
+		if (!install.Found) return;
+		if (Patcher.ReadStyle(File.ReadAllBytes(install.RendererPath)) == null) { ShowNotice("当前已经是腾讯原版。", true); return; }
+		if (!EnsureOriginal(out var original)) { ShowNotice("没有可用的原版文件，无法恢复。请重新安装微信输入法。", false); return; }
+		var expect = Patcher.Sha256(File.ReadAllBytes(original));
+		ApplyButton.IsEnabled = RestoreButton.IsEnabled = false;
+		try {
+			var result = Injector.LaunchElevated(true, original, install.RendererPath, store.ResultPath);
+			ShowNotice(result == "OK " + expect ? "已恢复为腾讯原版。" : result.Substring(4), result == "OK " + expect);
+		} finally { ApplyButton.IsEnabled = RestoreButton.IsEnabled = true; Refresh(); }
+	}
+}
+
+static class ColorExtensions {
+	public static System.Windows.Media.Color ToMedia(this Color c) => System.Windows.Media.Color.FromRgb((byte)c.R, (byte)c.G, (byte)c.B);
+}
