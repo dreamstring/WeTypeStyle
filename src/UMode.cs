@@ -123,26 +123,60 @@ public static class UMode {
 
 	static void OpenPanel(bool replayU) {
 		code = ""; cands = new(); page = 0; help = UData.Help; replay = replayU;
-		var p = CaretPoint(GetForegroundWindow());
-		var screen = SystemParameters.WorkArea;
-		double scale = Application.Current.MainWindow != null ? VisualTreeHelper.GetDpi(Application.Current.MainWindow).DpiScaleX : 1.0;
-		popup!.ShowAt(new Point(p.X / scale, p.Y / scale), (int)screen.Right, (int)screen.Bottom);
-		popup.Render(code, cands, 0, PageSize, help); StatusChanged?.Invoke();
-	}
-	static Point CaretPoint(IntPtr fg) {
-		GetWindowThreadProcessId(fg, out _);
-		var info = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
-		if (GetGUIThreadInfo(GetWindowThreadProcessId(fg, out _), ref info) && info.hwndCaret != IntPtr.Zero && (info.rcCaret.R - info.rcCaret.L > 0 || info.rcCaret.B - info.rcCaret.T > 0)) {
-			var pt = new POINT { X = info.rcCaret.L, Y = info.rcCaret.B }; if (ClientToScreen(info.hwndCaret, ref pt)) return new Point(pt.X, pt.Y);
+		var fg = GetForegroundWindow();
+		int id = ++session;
+		popup!.Render(code, cands, 0, PageSize, help);
+		if (CaretRect(fg) is Rect caret) popup.ShowAt(caret);
+		else {
+			GetCursorPos(out var cursor);
+			popup.ShowAt(new Rect(cursor.X, cursor.Y, 0, 16));
+			LocateAccessibleCaret(fg, id);
 		}
-		if (GetCursorPos(out var c)) return new Point(c.X, c.Y + 18);
-		return new Point(200, 200);
+		StatusChanged?.Invoke();
+	}
+	static int session;
+	static Rect? CaretRect(IntPtr fg) {
+		if (Application.Current.MainWindow is { IsActive: true } &&
+			System.Windows.Input.Keyboard.FocusedElement is System.Windows.Controls.TextBox box) {
+			var r = box.GetRectFromCharacterIndex(box.CaretIndex);
+			if (!r.IsEmpty) return new Rect(box.PointToScreen(r.TopLeft), box.PointToScreen(r.BottomRight));
+		}
+		var info = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
+		if (GetGUIThreadInfo(GetWindowThreadProcessId(fg, out _), ref info) && info.hwndCaret != IntPtr.Zero && info.rcCaret.B > info.rcCaret.T) {
+			var pt = new POINT { X = info.rcCaret.L, Y = info.rcCaret.T };
+			if (ClientToScreen(info.hwndCaret, ref pt)) return new Rect(pt.X, pt.Y, 0, info.rcCaret.B - info.rcCaret.T);
+		}
+		return null;
+	}
+	// Browser editors often expose only an accessibility selection, not a Win32 caret.
+	static async void LocateAccessibleCaret(IntPtr fg, int id) {
+		try {
+			var bounds = await Task.Run(() => {
+				var e = System.Windows.Automation.AutomationElement.FocusedElement;
+				if (e == null || e.Current.IsPassword || !e.TryGetCurrentPattern(System.Windows.Automation.TextPattern.Pattern, out var p)) return Rect.Empty;
+				var range = ((System.Windows.Automation.TextPattern)p).GetSelection().FirstOrDefault();
+				if (range == null) return Rect.Empty;
+				var rects = range.GetBoundingRectangles();
+				if (rects.Length > 0 && rects[0].Height > 0) return rects[0];
+				var unit = System.Windows.Automation.Text.TextUnit.Character;
+				var end = System.Windows.Automation.Text.TextPatternRangeEndpoint.End;
+				var start = System.Windows.Automation.Text.TextPatternRangeEndpoint.Start;
+				bool previous = range.MoveEndpointByUnit(end, unit, 1) == 0;
+				if (previous) range.MoveEndpointByUnit(start, unit, -1);
+				rects = range.GetBoundingRectangles();
+				if (rects.Length == 0) return Rect.Empty;
+				var r = rects[0];
+				return new Rect(previous ? r.Right : r.Left, r.Top, 0, r.Height);
+			});
+			if (id == session && Open && fg == GetForegroundWindow() && !bounds.IsEmpty && bounds.Height > 0)
+				popup!.ShowAt(bounds);
+		} catch (Exception) { /* Keep the fallback position for unsupported editors. */ }
 	}
 
 	static bool HandleOpen(KBDLL k, bool down) {
 		if (!down) return IsLetter(k.vk) || IsDigit(k.vk);
 		if (k.vk == 0x1B) { Close(code.Length == 0 && replay); return true; }
-		if (k.vk == 0x08) { if (code.Length == 0) { Close(replay); return true; } code = code[..^1]; Update(); return true; }
+		if (k.vk == 0x08) { if (code.Length == 0) { Close(false); return true; } code = code[..^1]; Update(); return true; }
 		if (k.vk == 0x20) { if (cands.Count > 0) Commit(cands[Math.Min(cands.Count - 1, page * PageSize)]); else Close(code.Length == 0 && replay); return true; }
 		if (k.vk == 0x0D) { CommitText(UData.EnterText(code, replay, cands, page * PageSize)); return true; }
 		if (IsDigit(k.vk)) { int i = page * PageSize + (int)k.vk - '0' - 1; if (i >= page * PageSize && i < cands.Count) Commit(cands[i]); return true; }

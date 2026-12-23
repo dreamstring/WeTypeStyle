@@ -19,18 +19,35 @@ public partial class UPopup : Window {
 
 	public UPopup() {
 		InitializeComponent();
+		SizeChanged += (_, _) => Place();
 		SourceInitialized += (_, _) => { var h = new WindowInteropHelper(this).Handle; SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW); };
 	}
 
-	public void ShowAt(System.Windows.Point caret, int screenW, int screenH) {
-		double x = caret.X, y = caret.Y + 4;
-		if (x + Width > screenW - 8) x = screenW - Width - 8;
-		if (y + 260 > screenH - 8) y = caret.Y - 260;
-		Left = System.Math.Max(8, x); Top = System.Math.Max(8, y);
-		Show();
+	[DllImport("user32")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
+	[DllImport("user32")] static extern bool GetWindowRect(IntPtr hwnd, out Bounds rect);
+	[StructLayout(LayoutKind.Sequential)] struct Bounds { public int Left, Top, Right, Bottom; }
+	Rect anchor;
+	public void ShowAt(Rect caret) {
+		anchor = caret;
+		if (!IsVisible) Show();
+		UpdateLayout();
+		Place();
+	}
+	void Place() {
+		if (!IsVisible) return;
+		var hwnd = new WindowInteropHelper(this).Handle;
+		if (!GetWindowRect(hwnd, out var r)) return;
+		int w = r.Right - r.Left, h = r.Bottom - r.Top;
+		int x = (int)anchor.Left, y = (int)anchor.Bottom;
+		var work = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(x, (int)anchor.Top)).WorkingArea;
+		int gap = (int)Math.Round(3 * VisualTreeHelper.GetDpi(this).DpiScaleY);
+		y = y + gap + h <= work.Bottom ? y + gap : (int)anchor.Top - h - gap;
+		x = Math.Clamp(x, work.Left, Math.Max(work.Left, work.Right - w));
+		y = Math.Clamp(y, work.Top, Math.Max(work.Top, work.Bottom - h));
+		if (x != r.Left || y != r.Top) SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, 0x15);
 	}
 
-	public void Render(string code, List<string> candidates, int page, int pageSize, string? help) {
+		public void Render(string code, List<string> candidates, int page, int pageSize, string? help) {
 		InputText.Text = code.Length == 3 && code[0] == 'u' && UData.Symbols.ContainsKey(code[1..]) ? "uu'" + code[1..] : "u" + code; Candidates = candidates; Page = page;
 		bool hasList = candidates.Count > 0;
 		HelpText.Visibility = hasList ? Visibility.Collapsed : Visibility.Visible;
@@ -38,12 +55,12 @@ public partial class UPopup : Window {
 		Grid.Visibility = hasList ? Visibility.Visible : Visibility.Collapsed;
 		Grid.Children.Clear();
 		var pageItems = candidates.Skip(page * pageSize).Take(pageSize).ToList();
-		for (int i = 0; i < pageSize; i++) {
-			var cell = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(2), Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xF7, 0xF7, 0xF7)) };
+		for (int i = 0; i < pageItems.Count; i++) {
+			var cell = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(2), Background = i == 0 ? Brushes.Gainsboro : Brushes.Transparent };
 			var sp = new StackPanel { Orientation = Orientation.Horizontal };
 			if (i < pageItems.Count) {
-				sp.Children.Add(new TextBlock { Text = (i + 1).ToString(), FontSize = 12, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x8A, 0x8F, 0x98)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
-				sp.Children.Add(new TextBlock { Text = pageItems[i], TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 61, FontSize = 20, Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1B, 0x1F, 0x24)), VerticalAlignment = VerticalAlignment.Center });
+				sp.Children.Add(new TextBlock { Text = (i + 1).ToString(), FontSize = 12, Foreground = i == 0 ? Brushes.DimGray : Brushes.Silver, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+				sp.Children.Add(new TextBlock { Text = pageItems[i], TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 61, FontSize = 20, Foreground = i == 0 ? Brushes.Black : Brushes.WhiteSmoke, VerticalAlignment = VerticalAlignment.Center });
 			}
 			cell.Child = sp; Grid.Children.Add(cell);
 		}
