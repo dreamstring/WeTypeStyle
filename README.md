@@ -39,7 +39,7 @@
 ## 安装
 
 1. 在 [Releases](https://github.com/dreamstring/WeTypeStyle/releases) 下载 `WeTypeStyle-x.y.z-win-x64.zip`，解压到任意目录。
-2. 双击 `WeTypeStyle.exe`。需要 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)（Windows 10 / 11 一般已自带）。
+2. 双击 `WeTypeStyle.exe`。这是自包含的单文件程序，不需要另装 .NET 运行时（所以体积约 140 MB）。
 3. 选好颜色，点"应用到输入法"，在 UAC 弹窗中确认。
 
 > 想换回去随时点"恢复原版"，文件会还原为和腾讯原版逐字节一致。
@@ -78,7 +78,9 @@
 
 ```powershell
 cd src
-dotnet build -c Release
+dotnet build -c Release                                   # 开发
+dotnet publish -c Release -r win-x64 --self-contained true `
+    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o ../app   # 发布单文件
 ```
 
 WPF / .NET 8，无第三方依赖。`WeTypeStyle.exe --shot <目录>` 可以重新生成文档截图。
