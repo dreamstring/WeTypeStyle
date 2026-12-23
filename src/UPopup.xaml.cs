@@ -47,7 +47,14 @@ public partial class UPopup : Window {
 		if (x != r.Left || y != r.Top) SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, 0x15);
 	}
 
-		public void Render(string code, List<string> candidates, int page, int pageSize, string? help) {
+	public static Style Selection { get; set; } = new Style(Color.FromHex("#EEEEEE"), Color.FromHex("#141414"));
+	static byte Darken(int channel) => (byte)Math.Round(channel * 0.70);
+
+	public void Render(string code, List<string> candidates, int page, int pageSize, string? help) {
+		var bg = Selection.Bg;
+		AccentLine.Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(Darken(bg.R), Darken(bg.G), Darken(bg.B)));
+		var selected = new SolidColorBrush(bg.ToMedia());
+		var ink = new SolidColorBrush(Selection.Text.ToMedia());
 		InputText.Text = code.Length == 3 && code[0] == 'u' && UData.Symbols.ContainsKey(code[1..]) ? "uu'" + code[1..] : "u" + code; Candidates = candidates; Page = page;
 		bool hasList = candidates.Count > 0;
 		HelpText.Visibility = hasList ? Visibility.Collapsed : Visibility.Visible;
@@ -56,11 +63,11 @@ public partial class UPopup : Window {
 		Grid.Children.Clear();
 		var pageItems = candidates.Skip(page * pageSize).Take(pageSize).ToList();
 		for (int i = 0; i < pageItems.Count; i++) {
-			var cell = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(2), Background = i == 0 ? Brushes.Gainsboro : Brushes.Transparent };
+			var cell = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(2), Background = i == 0 ? selected : Brushes.Transparent };
 			var sp = new StackPanel { Orientation = Orientation.Horizontal };
 			if (i < pageItems.Count) {
-				sp.Children.Add(new TextBlock { Text = (i + 1).ToString(), FontSize = 12, Foreground = i == 0 ? Brushes.DimGray : Brushes.Silver, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
-				sp.Children.Add(new TextBlock { Text = pageItems[i], TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 61, FontSize = 20, Foreground = i == 0 ? Brushes.Black : Brushes.WhiteSmoke, VerticalAlignment = VerticalAlignment.Center });
+				sp.Children.Add(new TextBlock { Text = (i + 1).ToString(), FontSize = 12, Foreground = i == 0 ? ink : Brushes.Silver, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+				sp.Children.Add(new TextBlock { Text = pageItems[i], TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 61, FontSize = 20, Foreground = i == 0 ? ink : Brushes.WhiteSmoke, VerticalAlignment = VerticalAlignment.Center });
 			}
 			cell.Child = sp; Grid.Children.Add(cell);
 		}

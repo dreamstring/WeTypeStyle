@@ -201,6 +201,7 @@ public partial class MainWindow : Window {
 		var sha = Patcher.Sha256(data);
 		bool patched = Patcher.IsPatched(data);
 		installedStyle = Patcher.ReadStyle(data) ?? new Style(OriginalGreen, OriginalWhite);
+		UPopup.Selection = patched ? installedStyle : new Style(PresetGrayBg, PresetGrayText);
 		StatusPill.Text = $"{install.Version} · {(patched ? "已定制" : "腾讯原版")}{(install.Version == "3.0.4.27" ? "" : " · 未验证版本")}";
 		StateText.Text = patched ? $"已定制 · 底色 {installedStyle.BgHex} · 文字 {installedStyle.TextHex}" : Patcher.DescribeState(sha, store);
 		if (sync && installedStyle != null) { BgHex.Text = installedStyle.BgHex; TextHex.Text = installedStyle.TextHex; }
