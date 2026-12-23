@@ -24,7 +24,14 @@ public static class UMode {
 	static bool chinese = true, shiftAlone, composing, replay, loading; static DateTime lastKey = DateTime.MinValue;
 	static string code = ""; static List<string> cands = new(); static int page = 0; static string? help;
 	const int PageSize = 9;
-	public static bool Open => popup != null && popup.IsVisible;
+	static bool locating;
+	static int session;
+	public static bool Open => locating || popup?.IsVisible == true;
+	static void EndPanel() {
+		++session;
+		locating = false;
+		if (popup?.IsVisible == true) popup.Hide();
+	}
 	public static bool DataReady => data?.Ready == true;
 	public static event Action? StatusChanged;
 
@@ -75,7 +82,7 @@ public static class UMode {
 	}
 	public static void Stop() {
 		if (hook != IntPtr.Zero && UnhookWindowsHookEx(hook)) hook = IntPtr.Zero;
-		if (Open) popup!.Hide();
+		EndPanel();
 		composing = shiftAlone = replay = false;
 		chinese = true;
 		code = "";
@@ -129,13 +136,12 @@ public static class UMode {
 		popup!.Render(code, cands, 0, PageSize, help);
 		if (CaretRect(fg) is Rect caret) popup.ShowAt(caret);
 		else {
-			GetCursorPos(out var cursor);
-			popup.ShowAt(new Rect(cursor.X, cursor.Y, 0, 16), pending: true);
+			// Buffer input without mapping a window until the final anchor is known.
+			locating = true;
 			LocateAccessibleCaret(fg, id);
 		}
 		StatusChanged?.Invoke();
 	}
-	static int session;
 	static Rect? CaretRect(IntPtr fg) {
 		if (Application.Current.MainWindow is { IsActive: true } &&
 			System.Windows.Input.Keyboard.FocusedElement is System.Windows.Controls.TextBox box) {
@@ -151,6 +157,7 @@ public static class UMode {
 	}
 	// Browser editors often expose only an accessibility selection, not a Win32 caret.
 	static async void LocateAccessibleCaret(IntPtr fg, int id) {
+		Rect bounds = Rect.Empty;
 		try {
 			var lookup = Task.Run(() => {
 				var e = System.Windows.Automation.AutomationElement.FocusedElement;
@@ -180,17 +187,17 @@ public static class UMode {
 				var r = rects[0];
 				return Position(new Rect(previous ? r.Right : r.Left, r.Top, 0, r.Height));
 			});
-			if (await Task.WhenAny(lookup, Task.Delay(220)) != lookup) return;
-			var bounds = await lookup;
-			if (id == session && Open && fg == GetForegroundWindow() && !bounds.IsEmpty && bounds.Height > 0)
-				popup!.ShowAt(bounds);
+			if (await Task.WhenAny(lookup, Task.Delay(450)) == lookup) bounds = await lookup;
 		} catch (Exception) { /* Unsupported accessibility provider. */ }
-		finally {
-			if (id == session && Open) {
-				if (fg != GetForegroundWindow()) Close(false);
-				else popup!.Opacity = 1;
-			}
+		if (id != session || !locating) return;
+		if (fg != GetForegroundWindow()) { Close(false); return; }
+		if (bounds.IsEmpty || bounds.Height <= 0) {
+			if (!GetCursorPos(out var cursor)) { Close(false); return; }
+			bounds = new Rect(cursor.X, cursor.Y, 0, 16);
 		}
+		try { popup!.ShowAt(bounds); }
+		catch { Close(false); }
+		finally { if (id == session) locating = false; }
 	}
 
 	static bool HandleOpen(KBDLL k, bool down) {
@@ -214,8 +221,8 @@ public static class UMode {
 	static void CommitText(string text) {
 		if (text.Length == 0) Close(false); else Commit(text);
 	}
-	static void Commit(string s) { popup!.Hide(); composing = false; StatusChanged?.Invoke(); SendUnicode(s); }
-	static void Close(bool replayU) { popup!.Hide(); composing = false; StatusChanged?.Invoke(); if (replayU) SendKey((ushort)'U'); }
+	static void Commit(string s) { EndPanel(); composing = false; StatusChanged?.Invoke(); SendUnicode(s); }
+	static void Close(bool replayU) { EndPanel(); composing = false; StatusChanged?.Invoke(); if (replayU) SendKey((ushort)'U'); }
 
 	static void SendUnicode(string s) {
 		var inputs = new List<INPUT>();

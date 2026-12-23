@@ -28,21 +28,20 @@ public partial class UPopup : Window {
 	[DllImport("user32")] static extern bool GetWindowRect(IntPtr hwnd, out Bounds rect);
 	[StructLayout(LayoutKind.Sequential)] struct Bounds { public int Left, Top, Right, Bottom; }
 	Rect anchor;
-	public void ShowAt(Rect caret) => ShowAt(caret, false);
-	public void ShowAt(Rect caret, bool pending) {
-		Opacity = 0;
-		if (!IsVisible) { ApplyTheme(NativeTheme.Dark ?? false); NativeTheme.Refresh(); }
+	public void ShowAt(Rect caret) {
 		anchor = caret;
-		if (!IsVisible) Show();
-		UpdateLayout();
+		ApplyTheme(NativeTheme.Dark ?? false);
+		NativeTheme.Refresh();
+		// Position the hidden HWND first, including when reusing it across applications.
+		new WindowInteropHelper(this).EnsureHandle();
 		Place();
-		if (!pending) Opacity = 1;
+		if (!IsVisible) Show();
 	}
 	void Place() {
-		if (!IsVisible) return;
 		var hwnd = new WindowInteropHelper(this).Handle;
 		if (!GetWindowRect(hwnd, out var r)) return;
-		int w = r.Right - r.Left, h = r.Bottom - r.Top;
+		var dpi = VisualTreeHelper.GetDpi(this);
+		int w = (int)Math.Round(Width * dpi.DpiScaleX), h = (int)Math.Round(Height * dpi.DpiScaleY);
 		int x = (int)anchor.Left, y = (int)anchor.Bottom;
 		var work = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(x, (int)anchor.Top)).WorkingArea;
 		int gap = (int)Math.Round(3 * VisualTreeHelper.GetDpi(this).DpiScaleY);
