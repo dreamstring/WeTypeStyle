@@ -68,7 +68,7 @@ public partial class App : Application {
 		var main = new MainWindow();
 		main.Show();
 		UMode.Start();
-		if (e.Args.Length >= 1 && e.Args[0] == "--uopen") { main.Hide(); UMode.OpenForTest(); }
+		if (e.Args.Length >= 1 && e.Args[0] == "--uopen") { main.Hide(); var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) }; t.Tick += (_, _) => { if (UMode.DataReady) { t.Stop(); UMode.OpenForTest(); } }; t.Start(); }
 	}
 
 	static void Idle(Window w) => w.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
