@@ -80,7 +80,6 @@ public static class UMode {
 	}
 	static void CreatePopup() {
 		popup = new UPopup();
-		popup.ExpandRequested += () => { if (!Open) return; expanded = !expanded; sel = 0; page = 0; Redraw(); };
 		popup.PageRequested += d => { if (!Open) return; int pages = (cands.Count + PageSize - 1) / PageSize; int p = Math.Clamp(page + d, 0, Math.Max(0, pages - 1)); if (p != page) { page = p; Redraw(); } };
 	}
 	public static void Stop() {
@@ -136,7 +135,7 @@ public static class UMode {
 		code = ""; cands = new(); page = 0; help = UData.Help; replay = replayU; typedThrough = 0;
 		var fg = GetForegroundWindow();
 		int id = ++session;
-		expanded = false; sel = 0;
+		expanded = false; sel = 0; page = 0;
 		Redraw();
 		TypeThrough("u");   // the code lives in the editor itself, exactly like a native composition
 		if (CaretRect(fg) is Rect caret) popup.ShowAt(caret);
@@ -210,14 +209,15 @@ public static class UMode {
 		if (k.vk == 0x1B) { Close(false); return true; }
 		if (k.vk == 0x08) { if (code.Length == 0) { Close(false); return true; } code = code[..^1]; typedThrough--; SendKey(0x08); Update(); return true; }
 		int start = page * PageSize, count = Math.Min(PageSize, cands.Count - start);
-		if (k.vk == 0x28) { if (!expanded) { expanded = true; sel = 0; page = 0; } else sel = Math.Min(count - 1, sel + 6); Redraw(); return true; }
-		if (k.vk == 0x26) { if (expanded) { if (sel >= 6) sel -= 6; else { expanded = false; sel = 0; page = 0; } Redraw(); } return true; }
-		if (k.vk == 0x27 || k.vk == 0x25) { if (count > 0) { sel = Math.Clamp(sel + (k.vk == 0x27 ? 1 : -1), 0, count - 1); Redraw(); } return true; }
-		if (k.vk == 0x20) { if (count > 0) Commit(cands[start + Math.Clamp(sel, 0, count - 1)]); else Close(false); return true; }
-		if (k.vk == 0x0D) { if (count > 0) Commit(cands[start + Math.Clamp(sel, 0, count - 1)]); else Close(false); return true; }
-		if (IsDigit(k.vk)) { int i = start + (int)k.vk - '0' - 1; if (i >= start && i < cands.Count) Commit(cands[i]); return true; }
-		if (k.vk == 0x21 || k.vk == 0xBD) { popup!.TurnPage(-1); return true; }
-		if (k.vk == 0x22 || k.vk == 0xBB) { popup!.TurnPage(1); return true; }
+		if (k.vk == 0x28) { if (!expanded) { expanded = true; sel = page * 9; } else sel = Math.Min(cands.Count - 1, sel + 3); Redraw(); return true; }
+		if (k.vk == 0x26) { if (expanded) { if (sel >= 3) sel -= 3; else { expanded = false; page = 0; } Redraw(); } return true; }
+		if (k.vk == 0x27 || k.vk == 0x25) { int n = cands.Count; if (n > 0) { int step = k.vk == 0x27 ? 1 : -1; int next = Math.Clamp(sel + step, 0, n - 1); if (!expanded) { page = next / 9; } sel = expanded ? next : 0; Redraw(); } return true; }
+		int pick = expanded ? Math.Clamp(sel, 0, Math.Max(0, cands.Count - 1)) : start;
+		if (k.vk == 0x20) { if (cands.Count > 0) Commit(cands[pick]); else Close(false); return true; }
+		if (k.vk == 0x0D) { if (cands.Count > 0) Commit(cands[pick]); else Close(false); return true; }
+		if (IsDigit(k.vk)) { int i = (expanded ? (sel / 3) * 3 : start) + (int)k.vk - '0' - 1; if (i >= 0 && i < cands.Count && (!expanded || i < (sel / 3) * 3 + 3)) Commit(cands[i]); return true; }
+		if (k.vk == 0x21 || k.vk == 0xBD) { if (expanded) { sel = Math.Max(0, sel - 15); Redraw(); } else popup!.TurnPage(-1); return true; }
+		if (k.vk == 0x22 || k.vk == 0xBB) { if (expanded) { sel = Math.Min(Math.Max(0, cands.Count - 1), sel + 15); Redraw(); } else popup!.TurnPage(1); return true; }
 		if (IsLetter(k.vk) && !CtrlDown && !AltDown) { if (code.Length < 32) { var ch = (char)('a' + k.vk - 'A'); code += ch; TypeThrough(ch.ToString()); Update(); } return true; }
 		Close(false); return false;
 	}
