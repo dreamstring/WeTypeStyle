@@ -42,7 +42,7 @@
                 </StackPanel>
                 <StackPanel x:Name="Grid" Orientation="Horizontal" Visibility="Collapsed"/>
             </DockPanel>
-            <UniformGrid x:Name="Expander" Columns="6" Visibility="Collapsed" Margin="2,4,2,0"/>
+            <UniformGrid x:Name="Expander" Columns="6" Visibility="Collapsed" Margin="4,6,4,0" Width="690"/>
                 <TextBlock x:Name="HelpText" TextWrapping="Wrap" FontSize="12" LineHeight="18" MaxWidth="330" HorizontalAlignment="Left" Margin="8,0,0,2" Visibility="Collapsed"/>
             </StackPanel>
         </Border>

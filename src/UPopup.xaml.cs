@@ -94,10 +94,10 @@ public partial class UPopup : Window {
 			Expander.Children.Clear();
 			for (int i = 0; i < pageItems.Count; i++) {
 				var sp = new StackPanel { Orientation = Orientation.Horizontal };
-				if (i < 6) sp.Children.Add(new TextBlock { Text = (i + 1).ToString(), FontSize = 15, Foreground = muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0), Width = 14 });
-				else sp.Children.Add(new System.Windows.Controls.Border { Width = 24 });
-				sp.Children.Add(new TextBlock { Text = pageItems[i], FontSize = 16, Foreground = normal, VerticalAlignment = VerticalAlignment.Center });
-				Expander.Children.Add(new System.Windows.Controls.Border { Child = sp, Height = 36, Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(1), CornerRadius = new CornerRadius(4), Background = i == selected ? selBrush : Brushes.Transparent });
+				if (i < 6) sp.Children.Add(new TextBlock { Text = (i + 1).ToString(), FontSize = 16, Foreground = muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), Width = 16 });
+				else sp.Children.Add(new System.Windows.Controls.Border { Width = 28 });
+				sp.Children.Add(new TextBlock { Text = pageItems[i], FontSize = 19, Foreground = normal, VerticalAlignment = VerticalAlignment.Center });
+				Expander.Children.Add(new System.Windows.Controls.Border { Child = sp, Height = 50, Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(2), CornerRadius = new CornerRadius(4), Background = i == selected ? selBrush : Brushes.Transparent });
 			}
 		} else for (int i = 0; i < pageItems.Count; i++) {
 			bool sel = i == 0;
