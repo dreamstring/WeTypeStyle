@@ -34,7 +34,7 @@
                 </StackPanel>
                 <StackPanel x:Name="Grid" Orientation="Horizontal" Visibility="Collapsed"/>
             </DockPanel>
-            <UniformGrid x:Name="Expander" Columns="6" Visibility="Collapsed" Margin="4,4,4,0" Width="728"/>
+            <DockPanel x:Name="ExpanderHost" Visibility="Collapsed" Width="476" Margin="2,2,0,0"><Rectangle x:Name="ScrollBar" DockPanel.Dock="Right" Width="4" Fill="#E5E5E5" RadiusX="2" RadiusY="2" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed"/><UniformGrid x:Name="Expander" Columns="6"/></DockPanel>
                 <TextBlock x:Name="HelpText" TextWrapping="Wrap" FontSize="12" LineHeight="18" MaxWidth="330" HorizontalAlignment="Left" Margin="8,0,0,2" Visibility="Collapsed"/>
             </StackPanel>
         </Border>

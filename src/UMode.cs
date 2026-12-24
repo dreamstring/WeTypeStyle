@@ -25,7 +25,7 @@ public static class UMode {
 	static string code = ""; static List<string> cands = new(); static int page = 0; static string? help;
 	static bool expanded; static int sel;
 	const int Cols = 6;
-	static int PageSize => 6;
+	static int PageSize => 9;
 	static void Redraw() => popup!.Render(code, cands, page, PageSize, help, expanded, sel);
 	static bool locating;
 	static int session;
