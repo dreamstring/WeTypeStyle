@@ -21,6 +21,7 @@ public partial class UPopup : Window {
 		InitializeComponent();
 		ApplyTheme(NativeTheme.Dark ?? false);
 		DpiChanged += (_, _) => Dispatcher.BeginInvoke(Place);
+		SizeChanged += (_, _) => Dispatcher.BeginInvoke(Place);   // flip above the caret once the real height is known
 		SourceInitialized += (_, _) => { var h = new WindowInteropHelper(this).Handle; SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW); };
 	}
 
