@@ -218,8 +218,8 @@ public static class UMode {
 		if (k.vk == 0x20) { if (cands.Count > 0) Commit(cands[pick]); else Close(false); return true; }
 		if (k.vk == 0x0D) { if (cands.Count > 0) Commit(cands[pick]); else Close(false); return true; }
 		if (IsDigit(k.vk)) { int i = (expanded ? (sel / Cols) * Cols : start) + (int)k.vk - '0' - 1; if (i >= 0 && i < cands.Count && (!expanded || i < (sel / Cols) * Cols + Cols)) Commit(cands[i]); return true; }
-		if (k.vk == 0x21 || k.vk == 0xBD) { if (expanded) { sel = Math.Max(0, sel - 24); Redraw(); } else popup!.TurnPage(-1); return true; }
-		if (k.vk == 0x22 || k.vk == 0xBB) { if (expanded) { sel = Math.Min(Math.Max(0, cands.Count - 1), sel + 24); Redraw(); } else popup!.TurnPage(1); return true; }
+		if (k.vk == 0xBD) { if (!expanded) return true; if (sel >= Cols) { sel -= Cols; Redraw(); } else { expanded = false; page = sel / PageSize; Redraw(); } return true; }
+		if (k.vk == 0xBB) { if (!expanded) { expanded = true; sel = page * PageSize; } else sel = Math.Min(cands.Count - 1, sel + Cols); Redraw(); return true; }
 		if (IsLetter(k.vk) && !CtrlDown && !AltDown) { if (code.Length < 32) { var ch = (char)('a' + k.vk - 'A'); code += ch; TypeThrough(ch.ToString()); Update(); } return true; }
 		Close(false); return false;
 	}

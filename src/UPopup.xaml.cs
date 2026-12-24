@@ -47,6 +47,7 @@ public partial class UPopup : Window {
 		int x = (int)anchor.Left, y = (int)anchor.Bottom;
 		var work = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(x, (int)anchor.Top)).WorkingArea;
 		int gap = (int)Math.Round(3 * VisualTreeHelper.GetDpi(this).DpiScaleY);
+		if (Expanded) y = (int)anchor.Top - gap - h;   // the expanded grid opens upward, above the caret line
 		if (y + h > work.Bottom) y = (int)anchor.Top - h - gap;
 		if (y < work.Top) y = work.Top;
 		x = Math.Clamp(x, work.Left, Math.Max(work.Left, work.Right - w));
@@ -85,7 +86,7 @@ public partial class UPopup : Window {
 		Candidates = candidates; Page = page;
 		bool hasList = candidates.Count > 0;
 		HelpText.Visibility = hasList ? Visibility.Collapsed : Visibility.Visible;
-		HelpText.Text = code.Length == 0 ? "笔画 h 横 s 竖 p 撇 n 捺 z 折；拆字输入部件拼音；uu 查符号。空格或数字选字，↓ 展开，Esc 关闭。" : help ?? "";
+		HelpText.Text = code.Length == 0 ? "笔画 h 横 s 竖 p 撇 n 捺 z 折；拆字输入部件拼音；uu 查符号。空格或数字选字，+ 展开，- 收回，Esc 关闭。" : help ?? "";
 		Expander.Visibility = expanded && hasList ? Visibility.Visible : Visibility.Collapsed;
 		Grid.Visibility = !expanded && hasList ? Visibility.Visible : Visibility.Collapsed;
 		PrevBtn.Visibility = NextBtn.Visibility = PageText.Visibility = !expanded && hasList && (candidates.Count + pageSize - 1) / pageSize > 1 ? Visibility.Visible : Visibility.Collapsed;
