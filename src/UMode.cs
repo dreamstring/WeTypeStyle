@@ -24,7 +24,8 @@ public static class UMode {
 	static bool chinese = true, shiftAlone, composing, replay, loading; static DateTime lastKey = DateTime.MinValue;
 	static string code = ""; static List<string> cands = new(); static int page = 0; static string? help;
 	static bool expanded; static int sel;
-	static int PageSize => expanded ? 24 : 9;
+	const int Cols = 6;
+	static int PageSize => 6;
 	static void Redraw() => popup!.Render(code, cands, page, PageSize, help, expanded, sel);
 	static bool locating;
 	static int session;
@@ -80,6 +81,7 @@ public static class UMode {
 	}
 	static void CreatePopup() {
 		popup = new UPopup();
+		popup.ExpandRequested += () => { if (!Open) return; expanded = !expanded; sel = expanded ? page * PageSize : 0; if (!expanded) page = sel / PageSize; Redraw(); };
 		popup.PageRequested += d => { if (!Open) return; int pages = (cands.Count + PageSize - 1) / PageSize; int p = Math.Clamp(page + d, 0, Math.Max(0, pages - 1)); if (p != page) { page = p; Redraw(); } };
 	}
 	public static void Stop() {
@@ -209,15 +211,15 @@ public static class UMode {
 		if (k.vk == 0x1B) { Close(false); return true; }
 		if (k.vk == 0x08) { if (code.Length == 0) { Close(false); return true; } code = code[..^1]; typedThrough--; SendKey(0x08); Update(); return true; }
 		int start = page * PageSize, count = Math.Min(PageSize, cands.Count - start);
-		if (k.vk == 0x28) { if (!expanded) { expanded = true; sel = page * 9; } else sel = Math.Min(cands.Count - 1, sel + 3); Redraw(); return true; }
-		if (k.vk == 0x26) { if (expanded) { if (sel >= 3) sel -= 3; else { expanded = false; page = 0; } Redraw(); } return true; }
-		if (k.vk == 0x27 || k.vk == 0x25) { int n = cands.Count; if (n > 0) { int step = k.vk == 0x27 ? 1 : -1; int next = Math.Clamp(sel + step, 0, n - 1); if (!expanded) { page = next / 9; } sel = expanded ? next : 0; Redraw(); } return true; }
+		if (k.vk == 0x28) { if (!expanded) { expanded = true; sel = page * PageSize; } else sel = Math.Min(cands.Count - 1, sel + Cols); Redraw(); return true; }
+		if (k.vk == 0x26) { if (expanded) { if (sel >= Cols) sel -= Cols; else { expanded = false; page = 0; } Redraw(); } return true; }
+		if (k.vk == 0x27 || k.vk == 0x25) { int n = cands.Count; if (n > 0) { int step = k.vk == 0x27 ? 1 : -1; int next = Math.Clamp(sel + step, 0, n - 1); if (!expanded) { page = next / PageSize; } sel = expanded ? next : 0; Redraw(); } return true; }
 		int pick = expanded ? Math.Clamp(sel, 0, Math.Max(0, cands.Count - 1)) : start;
 		if (k.vk == 0x20) { if (cands.Count > 0) Commit(cands[pick]); else Close(false); return true; }
 		if (k.vk == 0x0D) { if (cands.Count > 0) Commit(cands[pick]); else Close(false); return true; }
-		if (IsDigit(k.vk)) { int i = (expanded ? (sel / 3) * 3 : start) + (int)k.vk - '0' - 1; if (i >= 0 && i < cands.Count && (!expanded || i < (sel / 3) * 3 + 3)) Commit(cands[i]); return true; }
-		if (k.vk == 0x21 || k.vk == 0xBD) { if (expanded) { sel = Math.Max(0, sel - 15); Redraw(); } else popup!.TurnPage(-1); return true; }
-		if (k.vk == 0x22 || k.vk == 0xBB) { if (expanded) { sel = Math.Min(Math.Max(0, cands.Count - 1), sel + 15); Redraw(); } else popup!.TurnPage(1); return true; }
+		if (IsDigit(k.vk)) { int i = (expanded ? (sel / Cols) * Cols : start) + (int)k.vk - '0' - 1; if (i >= 0 && i < cands.Count && (!expanded || i < (sel / Cols) * Cols + Cols)) Commit(cands[i]); return true; }
+		if (k.vk == 0x21 || k.vk == 0xBD) { if (expanded) { sel = Math.Max(0, sel - 24); Redraw(); } else popup!.TurnPage(-1); return true; }
+		if (k.vk == 0x22 || k.vk == 0xBB) { if (expanded) { sel = Math.Min(Math.Max(0, cands.Count - 1), sel + 24); Redraw(); } else popup!.TurnPage(1); return true; }
 		if (IsLetter(k.vk) && !CtrlDown && !AltDown) { if (code.Length < 32) { var ch = (char)('a' + k.vk - 'A'); code += ch; TypeThrough(ch.ToString()); Update(); } return true; }
 		Close(false); return false;
 	}

@@ -47,7 +47,6 @@ public partial class UPopup : Window {
 		int x = (int)anchor.Left, y = (int)anchor.Bottom;
 		var work = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(x, (int)anchor.Top)).WorkingArea;
 		int gap = (int)Math.Round(3 * VisualTreeHelper.GetDpi(this).DpiScaleY);
-		if (Expanded) { int bar = (int)Math.Round(44 * dpi.DpiScaleY); y = (int)anchor.Bottom + gap + bar - h; }   // the selected row stays where the compact bar was; rows grow above and below
 		if (y + h > work.Bottom) y = (int)anchor.Top - h - gap;
 		if (y < work.Top) y = work.Top;
 		x = Math.Clamp(x, work.Left, Math.Max(work.Left, work.Right - w));
@@ -90,6 +89,7 @@ public partial class UPopup : Window {
 		Expander.Visibility = expanded && hasList ? Visibility.Visible : Visibility.Collapsed;
 		Grid.Visibility = !expanded && hasList ? Visibility.Visible : Visibility.Collapsed;
 		PrevBtn.Visibility = NextBtn.Visibility = PageText.Visibility = !expanded && hasList && (candidates.Count + pageSize - 1) / pageSize > 1 ? Visibility.Visible : Visibility.Collapsed;
+		ExpandBtn.Visibility = hasList ? Visibility.Visible : Visibility.Collapsed; ExpandBtn.Content = expanded ? "−" : "+";
 		PageText.Text = $"{page + 1}/{(candidates.Count + pageSize - 1) / pageSize}";
 		Grid.Children.Clear(); Expander.Children.Clear();
 		if (!hasList) return;
@@ -104,23 +104,26 @@ public partial class UPopup : Window {
 			}
 			return;
 		}
-		int row = selected / 3, rows = (candidates.Count + 2) / 3;
-		int first = Math.Max(0, row - 2); int last = Math.Min(rows - 1, first + 4); first = Math.Max(0, Math.Min(first, last - 4));
-		for (int r = first; r <= last; r++) {
-			for (int c = 0; c < 3; c++) {
-				int i = r * 3 + c;
+		// Native expanded grid: 6 columns, 4 visible rows, numbers on the selected row, one row of context above it.
+		const int Cols = 6, VisibleRows = 4;
+		int row = selected / Cols, rows = (candidates.Count + Cols - 1) / Cols;
+		int first = Math.Clamp(row - 1, 0, Math.Max(0, rows - VisibleRows));
+		for (int r = first; r < Math.Min(rows, first + VisibleRows); r++) {
+			for (int c = 0; c < Cols; c++) {
+				int i = r * Cols + c;
 				var sp = new StackPanel { Orientation = Orientation.Horizontal };
-				bool isSelRow = r == row;
 				if (i < candidates.Count) {
-					sp.Children.Add(new TextBlock { Text = isSelRow ? (c + 1).ToString() : " ", FontSize = 16, Foreground = muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0), Width = 16 });
-					sp.Children.Add(new TextBlock { Text = candidates[i], FontSize = 18, Foreground = i == selected ? ink : normal, VerticalAlignment = VerticalAlignment.Center });
+					sp.Children.Add(new TextBlock { Text = r == row ? (c + 1).ToString() : " ", FontSize = 15, Foreground = muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0), Width = 16 });
+					sp.Children.Add(new TextBlock { Text = candidates[i], FontSize = 20, Foreground = i == selected ? ink : normal, VerticalAlignment = VerticalAlignment.Center });
 				}
-				Expander.Children.Add(new Border { Child = sp, Height = 36, Padding = new Thickness(10, 0, 10, 0), Margin = new Thickness(1), CornerRadius = new CornerRadius(4), Background = i == selected ? selBrush : Brushes.Transparent });
+				Expander.Children.Add(new Border { Child = sp, Height = 52, Padding = new Thickness(10, 0, 10, 0), Margin = new Thickness(1), CornerRadius = new CornerRadius(4), Background = i == selected ? selBrush : Brushes.Transparent });
 			}
 		}
 	}
 	public bool Expanded { get; private set; }
 	public void SetExpanded(bool v) => Expanded = v;
+	public event Action? ExpandRequested;
+	void ExpandClick(object sender, RoutedEventArgs e) => ExpandRequested?.Invoke();
 	void PrevClick(object sender, RoutedEventArgs e) => PageBy(-1);
 	void NextClick(object sender, RoutedEventArgs e) => PageBy(1);
 	public event Action<int>? PageRequested;
