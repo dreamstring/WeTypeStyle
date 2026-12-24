@@ -75,8 +75,10 @@ public partial class UPopup : Window {
 	public static Style Selection { get; set; } = new Style(Color.FromHex("#EEEEEE"), Color.FromHex("#141414"));
 	static byte Darken(int channel) => (byte)Math.Round(channel * 0.70);
 
-	public void Render(string code, List<string> candidates, int page, int pageSize, string? help) {
-		var selected = new SolidColorBrush(Selection.Bg.ToMedia());
+	public event Action? ExpandRequested;
+	void ExpandClick(object sender, RoutedEventArgs e) => ExpandRequested?.Invoke();
+	public void Render(string code, List<string> candidates, int page, int pageSize, string? help, bool expanded = false, int selected = 0) {
+		var selBrush = new SolidColorBrush(Selection.Bg.ToMedia());
 		var ink = new SolidColorBrush(Selection.Text.ToMedia());
 		InputText.Text = code.Length == 3 && code[0] == 'u' && UData.Symbols.ContainsKey(code[1..]) ? "uu'" + code[1..] : "u" + code; Candidates = candidates; Page = page;
 		bool hasList = candidates.Count > 0;
@@ -86,7 +88,18 @@ public partial class UPopup : Window {
 		Grid.Children.Clear();
 		// Same metrics as the native bar (measured from WeType 3.0.4.27): 22px items, 8px padding, 15px text, 5px number gap.
 		var pageItems = candidates.Skip(page * pageSize).Take(pageSize).ToList();
-		for (int i = 0; i < pageItems.Count; i++) {
+		Expander.Visibility = expanded && hasList ? Visibility.Visible : Visibility.Collapsed;
+		Grid.Visibility = !expanded && hasList ? Visibility.Visible : Visibility.Collapsed;
+		if (expanded) {
+			Expander.Children.Clear();
+			for (int i = 0; i < pageItems.Count; i++) {
+				var sp = new StackPanel { Orientation = Orientation.Horizontal };
+				if (i < 6) sp.Children.Add(new TextBlock { Text = (i + 1).ToString(), FontSize = 15, Foreground = muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0), Width = 14 });
+				else sp.Children.Add(new System.Windows.Controls.Border { Width = 24 });
+				sp.Children.Add(new TextBlock { Text = pageItems[i], FontSize = 16, Foreground = normal, VerticalAlignment = VerticalAlignment.Center });
+				Expander.Children.Add(new System.Windows.Controls.Border { Child = sp, Height = 36, Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(1), CornerRadius = new CornerRadius(4), Background = i == selected ? selBrush : Brushes.Transparent });
+			}
+		} else for (int i = 0; i < pageItems.Count; i++) {
 			bool sel = i == 0;
 			var sp = new StackPanel { Orientation = Orientation.Horizontal };
 			sp.Children.Add(new TextBlock { Text = (i + 1).ToString(), FontSize = 15, Foreground = sel ? ink : muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0) });

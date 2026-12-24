@@ -30,7 +30,7 @@
                     <Button x:Name="PrevBtn" Content="‹" Click="PrevClick" Style="{StaticResource {x:Type Button}}" Padding="5,0" MinWidth="0" FontSize="13" BorderThickness="0" Background="Transparent" Visibility="Collapsed"/>
                     <TextBlock x:Name="PageText" FontSize="11" VerticalAlignment="Center" Margin="2,0" Visibility="Collapsed"/>
                     <Button x:Name="NextBtn" Content="›" Click="NextClick" Style="{StaticResource {x:Type Button}}" Padding="5,0" MinWidth="0" FontSize="13" BorderThickness="0" Background="Transparent" Visibility="Collapsed"/>
-                    <TextBlock x:Name="TailChevron" Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="8" Foreground="#888888" VerticalAlignment="Center" Margin="12,0,14,0"/>
+                    <Button x:Name="TailChevron" Content="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="8" Foreground="#888888" Click="ExpandClick" Style="{StaticResource {x:Type Button}}" Padding="4,2" MinWidth="0" BorderThickness="0" Background="Transparent" Margin="8,0,10,0"/>
                     <Rectangle Width="1" Height="12" Fill="#A4A4A4" VerticalAlignment="Center" Margin="0,0,14,0"/>
                     <Canvas x:Name="TailGrid" Width="12" Height="12" VerticalAlignment="Center">
                         <Canvas.Resources>
@@ -42,6 +42,7 @@
                 </StackPanel>
                 <StackPanel x:Name="Grid" Orientation="Horizontal" Visibility="Collapsed"/>
             </DockPanel>
+            <UniformGrid x:Name="Expander" Columns="6" Visibility="Collapsed" Margin="2,4,2,0"/>
                 <TextBlock x:Name="HelpText" TextWrapping="Wrap" FontSize="12" LineHeight="18" MaxWidth="330" HorizontalAlignment="Left" Margin="8,0,0,2" Visibility="Collapsed"/>
             </StackPanel>
         </Border>

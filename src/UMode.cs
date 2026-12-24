@@ -23,7 +23,9 @@ public static class UMode {
 	static UData? data; static UPopup? popup; static IntPtr hook; static readonly HookProc keep = Hook;
 	static bool chinese = true, shiftAlone, composing, replay, loading; static DateTime lastKey = DateTime.MinValue;
 	static string code = ""; static List<string> cands = new(); static int page = 0; static string? help;
-	const int PageSize = 9;
+	static bool expanded; static int sel;
+	static int PageSize => expanded ? 24 : 9;
+	static void Redraw() => popup!.Render(code, cands, page, PageSize, help, expanded, sel);
 	static bool locating;
 	static int session;
 	public static bool Open => locating || popup?.IsVisible == true;
@@ -78,7 +80,8 @@ public static class UMode {
 	}
 	static void CreatePopup() {
 		popup = new UPopup();
-		popup.PageRequested += d => { if (!Open) return; int pages = (cands.Count + PageSize - 1) / PageSize; int p = Math.Clamp(page + d, 0, Math.Max(0, pages - 1)); if (p != page) { page = p; popup.Render(code, cands, page, PageSize, help); } };
+		popup.ExpandRequested += () => { if (!Open) return; expanded = !expanded; sel = 0; page = 0; Redraw(); };
+		popup.PageRequested += d => { if (!Open) return; int pages = (cands.Count + PageSize - 1) / PageSize; int p = Math.Clamp(page + d, 0, Math.Max(0, pages - 1)); if (p != page) { page = p; Redraw(); } };
 	}
 	public static void Stop() {
 		if (hook != IntPtr.Zero && UnhookWindowsHookEx(hook)) hook = IntPtr.Zero;
@@ -133,7 +136,8 @@ public static class UMode {
 		code = ""; cands = new(); page = 0; help = UData.Help; replay = replayU; typedThrough = 0;
 		var fg = GetForegroundWindow();
 		int id = ++session;
-		popup!.Render(code, cands, 0, PageSize, help);
+		expanded = false; sel = 0;
+		Redraw();
 		TypeThrough("u");   // the code lives in the editor itself, exactly like a native composition
 		if (CaretRect(fg) is Rect caret) popup.ShowAt(caret);
 		else {
@@ -205,9 +209,13 @@ public static class UMode {
 		if (!down) return IsLetter(k.vk) || IsDigit(k.vk);
 		if (k.vk == 0x1B) { Close(false); return true; }
 		if (k.vk == 0x08) { if (code.Length == 0) { Close(false); return true; } code = code[..^1]; typedThrough--; SendKey(0x08); Update(); return true; }
-		if (k.vk == 0x20) { if (cands.Count > 0) Commit(cands[Math.Min(cands.Count - 1, page * PageSize)]); else Close(false); return true; }
-		if (k.vk == 0x0D) { CommitText(UData.EnterText(code, replay, cands, page * PageSize)); return true; }
-		if (IsDigit(k.vk)) { int i = page * PageSize + (int)k.vk - '0' - 1; if (i >= page * PageSize && i < cands.Count) Commit(cands[i]); return true; }
+		int start = page * PageSize, count = Math.Min(PageSize, cands.Count - start);
+		if (k.vk == 0x28) { if (!expanded) { expanded = true; sel = 0; page = 0; } else sel = Math.Min(count - 1, sel + 6); Redraw(); return true; }
+		if (k.vk == 0x26) { if (expanded) { if (sel >= 6) sel -= 6; else { expanded = false; sel = 0; page = 0; } Redraw(); } return true; }
+		if (k.vk == 0x27 || k.vk == 0x25) { if (count > 0) { sel = Math.Clamp(sel + (k.vk == 0x27 ? 1 : -1), 0, count - 1); Redraw(); } return true; }
+		if (k.vk == 0x20) { if (count > 0) Commit(cands[start + Math.Clamp(sel, 0, count - 1)]); else Close(false); return true; }
+		if (k.vk == 0x0D) { if (count > 0) Commit(cands[start + Math.Clamp(sel, 0, count - 1)]); else Close(false); return true; }
+		if (IsDigit(k.vk)) { int i = start + (int)k.vk - '0' - 1; if (i >= start && i < cands.Count) Commit(cands[i]); return true; }
 		if (k.vk == 0x21 || k.vk == 0xBD) { popup!.TurnPage(-1); return true; }
 		if (k.vk == 0x22 || k.vk == 0xBB) { popup!.TurnPage(1); return true; }
 		if (IsLetter(k.vk) && !CtrlDown && !AltDown) { if (code.Length < 32) { var ch = (char)('a' + k.vk - 'A'); code += ch; TypeThrough(ch.ToString()); Update(); } return true; }
@@ -218,7 +226,7 @@ public static class UMode {
 		cands = data!.Candidates(code, replay, out help);
 		// Nothing matches after three letters: probably an English word (user, update). Hand the letters back and get out of the way.
 		if (cands.Count == 0 && help == null && code.Length >= 3 && !code.StartsWith("uu")) { typedThrough = 0; Close(false); return; }   // letters are already in the editor
-		popup!.Render(code, cands, page, PageSize, help);
+		Redraw();
 	}
 	static int typedThrough;
 	static void TypeThrough(string s) { SendUnicode(s); typedThrough += s.Length; Reanchor(); }
