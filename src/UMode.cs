@@ -128,7 +128,7 @@ public static class UMode {
 				else if (IsCommit(k.vk) || k.vk == 0x08 || k.vk == 0x09 || (k.vk >= 0xBA && k.vk <= 0xE2)) { composing = false; lastKey = DateTime.Now; }
 			}
 			if (down && DataReady && Current.Hotkey && k.vk == 'U' && CtrlDown && ShiftDown && !AltDown) { OpenPanel(replayU: false); return (IntPtr)1; }
-			if (down && Current.OnU && k.vk == 'U' && !CtrlDown && !AltDown && !ShiftDown && (GetKeyState(0x14) & 1) == 0 && chinese && fresh && DataReady) { OpenPanel(replayU: true); return (IntPtr)1; }
+			if (down && Current.OnU && k.vk == 'U' && !CtrlDown && !AltDown && !ShiftDown && (GetKeyState(0x14) & 1) == 0 && fresh && DataReady) { OpenPanel(replayU: true); return (IntPtr)1; }
 		} catch { if (Open) Close(false); }
 		return CallNextHookEx(IntPtr.Zero, nCode, w, l);
 	}
