@@ -215,6 +215,8 @@ public static class UMode {
 	static void Update() {
 		page = 0; help = null;
 		cands = data!.Candidates(code, replay, out help);
+		// Nothing matches after three letters: probably an English word (user, update). Hand the letters back and get out of the way.
+		if (cands.Count == 0 && help == null && code.Length >= 3 && !code.StartsWith("uu")) { var typed = UData.Raw(code, replay); Close(false); if (typed.Length > 0) SendUnicode(typed); return; }
 		popup!.Render(code, cands, page, PageSize, help);
 	}
 	static void CommitRaw() => CommitText(UData.Raw(code, replay));
