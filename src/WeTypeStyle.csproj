@@ -10,8 +10,8 @@
     <RootNamespace>WeTypeStyle</RootNamespace>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.1.0</Version>
-    <InformationalVersion>$(Version)-fix8</InformationalVersion>
+    <Version>1.2.0</Version>
+    <InformationalVersion>$(Version)</InformationalVersion>
     <Authors>Dring Qian</Authors>
     <Product>WeType Style Panel</Product>
   </PropertyGroup>

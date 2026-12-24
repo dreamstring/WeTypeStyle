@@ -25,8 +25,18 @@ public static class UMode {
 	static string code = ""; static List<string> cands = new(); static int page = 0; static string? help;
 	static bool expanded; static int sel;
 	const int Cols = 6;
-	static int PageSize => 9;
-	static void Redraw() => popup!.Render(code, cands, page, PageSize, help, expanded, sel);
+	static readonly List<int> pageStarts = new() { 0 };
+    static int PageStart => pageStarts[page];
+    static int PageSize => popup!.CompactCount(cands, PageStart);
+    static void SelectPage(int index) {
+        int known = pageStarts.BinarySearch(index);
+        page = known >= 0 ? known : ~known - 1;
+        while (index >= PageStart + PageSize && index < cands.Count) {
+            pageStarts.Add(PageStart + PageSize);
+            page++;
+        }
+    }
+	static void Redraw() => popup!.Render(code, cands, PageStart, PageSize, help, expanded, sel);
 	static bool locating;
 	static int session;
 	public static bool Open => locating || popup?.IsVisible == true;
@@ -81,8 +91,8 @@ public static class UMode {
 	}
 	static void CreatePopup() {
 		popup = new UPopup();
-		popup.ExpandRequested += () => { if (!Open) return; expanded = !expanded; sel = expanded ? page * PageSize : 0; if (!expanded) page = sel / PageSize; Redraw(); };
-		popup.PageRequested += d => { if (!Open) return; int pages = (cands.Count + PageSize - 1) / PageSize; int p = Math.Clamp(page + d, 0, Math.Max(0, pages - 1)); if (p != page) { page = p; Redraw(); } };
+		popup.ExpandRequested += () => { if (!Open) return; expanded = !expanded; if (!expanded) SelectPage(sel); Redraw(); };
+		popup.PageRequested += d => { if (!Open) return; int next = d > 0 ? PageStart + PageSize : PageStart - 1; if (next < 0 || next >= cands.Count) return; SelectPage(next); sel = PageStart; Redraw(); };
 	}
 	public static void Stop() {
 		if (hook != IntPtr.Zero && UnhookWindowsHookEx(hook)) hook = IntPtr.Zero;
@@ -134,7 +144,7 @@ public static class UMode {
 	}
 
 	static void OpenPanel(bool replayU) {
-		code = ""; cands = new(); page = 0; help = UData.Help; replay = replayU; typedThrough = 0;
+		code = ""; cands = new(); pageStarts.Clear(); pageStarts.Add(0); page = 0; help = UData.Help; replay = replayU; typedThrough = 0;
 		var fg = GetForegroundWindow();
 		int id = ++session;
 		expanded = false; sel = 0; page = 0;
@@ -210,22 +220,23 @@ public static class UMode {
 		if (!down) return IsLetter(k.vk) || IsDigit(k.vk);
 		if (k.vk == 0x1B) { Close(false); return true; }
 		if (k.vk == 0x08) { if (code.Length == 0) { Close(false); return true; } code = code[..^1]; typedThrough--; SendKey(0x08); Update(); return true; }
-		int start = page * PageSize, count = Math.Min(PageSize, cands.Count - start);
-		if (k.vk == 0x28) { if (!expanded) { expanded = true; sel = page * PageSize; } else sel = Math.Min(cands.Count - 1, sel + Cols); Redraw(); return true; }
+		int start = PageStart, count = Math.Min(PageSize, cands.Count - start);
+		if (k.vk == 0x28) { if (!expanded) { expanded = true; } else sel = Math.Clamp(sel + Cols, 0, Math.Max(0, cands.Count - 1)); Redraw(); return true; }
 		if (k.vk == 0x26) { if (expanded) { if (sel >= Cols) sel -= Cols; else { expanded = false; page = 0; } Redraw(); } return true; }
-		if (k.vk == 0x27 || k.vk == 0x25) { int n = cands.Count; if (n > 0) { int step = k.vk == 0x27 ? 1 : -1; int next = Math.Clamp(sel + step, 0, n - 1); if (!expanded) { page = next / PageSize; } sel = expanded ? next : 0; Redraw(); } return true; }
-		int pick = expanded ? Math.Clamp(sel, 0, Math.Max(0, cands.Count - 1)) : start;
+		if (k.vk == 0x27 || k.vk == 0x25) { int n = cands.Count; if (n > 0) { int step = k.vk == 0x27 ? 1 : -1; int next = Math.Clamp(sel + step, 0, n - 1); if (!expanded) { SelectPage(next); } sel = next; Redraw(); } return true; }
+		int pick = Math.Clamp(sel, 0, Math.Max(0, cands.Count - 1));
 		if (k.vk == 0x20) { if (cands.Count > 0) Commit(cands[pick]); else Close(false); return true; }
 		if (k.vk == 0x0D) { if (cands.Count > 0) Commit(cands[pick]); else Close(false); return true; }
-		if (IsDigit(k.vk)) { int i = (expanded ? (sel / Cols) * Cols : start) + (int)k.vk - '0' - 1; if (i >= 0 && i < cands.Count && (!expanded || i < (sel / Cols) * Cols + Cols)) Commit(cands[i]); return true; }
-		if (k.vk == 0xBD) { if (!expanded) return true; if (sel >= Cols) { sel -= Cols; Redraw(); } else { expanded = false; page = sel / PageSize; Redraw(); } return true; }
-		if (k.vk == 0xBB) { if (!expanded) { expanded = true; sel = page * PageSize; } else sel = Math.Min(cands.Count - 1, sel + Cols); Redraw(); return true; }
+		if (IsDigit(k.vk)) { int i = (expanded ? (sel / Cols) * Cols : start) + (int)k.vk - '0' - 1; if (k.vk >= '1' && k.vk < '1' + (expanded ? Cols : count) && i < cands.Count) Commit(cands[i]); return true; }
+		if (k.vk == 0xBD) { if (!expanded) return true; if (sel >= Cols) { sel -= Cols; Redraw(); } else { expanded = false; SelectPage(sel); Redraw(); } return true; }
+		if (k.vk == 0xBB) { if (!expanded) { expanded = true; } else sel = Math.Clamp(sel + Cols, 0, Math.Max(0, cands.Count - 1)); Redraw(); return true; }
 		if (IsLetter(k.vk) && !CtrlDown && !AltDown) { if (code.Length < 32) { var ch = (char)('a' + k.vk - 'A'); code += ch; TypeThrough(ch.ToString()); Update(); } return true; }
 		Close(false); return false;
 	}
 	static void Update() {
-		page = 0; help = null;
-		cands = data!.Candidates(code, replay, out help);
+		expanded = false; page = 0; sel = 0; help = null;
+		pageStarts.Clear(); pageStarts.Add(0);
+        cands = data!.Candidates(code, replay, out help);
 		// Nothing matches after three letters: probably an English word (user, update). Hand the letters back and get out of the way.
 		if (cands.Count == 0 && help == null && code.Length >= 3 && !code.StartsWith("uu")) { typedThrough = 0; Close(false); return; }   // letters are already in the editor
 		Redraw();
