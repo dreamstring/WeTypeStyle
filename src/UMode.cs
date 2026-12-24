@@ -130,10 +130,11 @@ public static class UMode {
 	}
 
 	static void OpenPanel(bool replayU) {
-		code = ""; cands = new(); page = 0; help = UData.Help; replay = replayU;
+		code = ""; cands = new(); page = 0; help = UData.Help; replay = replayU; typedThrough = 0;
 		var fg = GetForegroundWindow();
 		int id = ++session;
 		popup!.Render(code, cands, 0, PageSize, help);
+		TypeThrough("u");   // the code lives in the editor itself, exactly like a native composition
 		if (CaretRect(fg) is Rect caret) popup.ShowAt(caret);
 		else {
 			// Buffer input without mapping a window until the final anchor is known.
@@ -202,30 +203,33 @@ public static class UMode {
 
 	static bool HandleOpen(KBDLL k, bool down) {
 		if (!down) return IsLetter(k.vk) || IsDigit(k.vk);
-		if (k.vk == 0x1B) { Close(code.Length == 0 && replay); return true; }
-		if (k.vk == 0x08) { if (code.Length == 0) { Close(false); return true; } code = code[..^1]; Update(); return true; }
-		if (k.vk == 0x20) { if (cands.Count > 0) Commit(cands[Math.Min(cands.Count - 1, page * PageSize)]); else Close(code.Length == 0 && replay); return true; }
+		if (k.vk == 0x1B) { Close(false); return true; }
+		if (k.vk == 0x08) { if (code.Length == 0) { Close(false); return true; } code = code[..^1]; typedThrough--; SendKey(0x08); Update(); return true; }
+		if (k.vk == 0x20) { if (cands.Count > 0) Commit(cands[Math.Min(cands.Count - 1, page * PageSize)]); else Close(false); return true; }
 		if (k.vk == 0x0D) { CommitText(UData.EnterText(code, replay, cands, page * PageSize)); return true; }
 		if (IsDigit(k.vk)) { int i = page * PageSize + (int)k.vk - '0' - 1; if (i >= page * PageSize && i < cands.Count) Commit(cands[i]); return true; }
 		if (k.vk == 0x21 || k.vk == 0xBD) { popup!.TurnPage(-1); return true; }
 		if (k.vk == 0x22 || k.vk == 0xBB) { popup!.TurnPage(1); return true; }
-		if (IsLetter(k.vk) && !CtrlDown && !AltDown) { if (code.Length < 32) { code += (char)('a' + k.vk - 'A'); Update(); } return true; }
+		if (IsLetter(k.vk) && !CtrlDown && !AltDown) { if (code.Length < 32) { var ch = (char)('a' + k.vk - 'A'); code += ch; TypeThrough(ch.ToString()); Update(); } return true; }
 		Close(false); return false;
 	}
 	static void Update() {
 		page = 0; help = null;
 		cands = data!.Candidates(code, replay, out help);
 		// Nothing matches after three letters: probably an English word (user, update). Hand the letters back and get out of the way.
-		if (cands.Count == 0 && help == null && code.Length >= 3 && !code.StartsWith("uu")) { var typed = UData.Raw(code, replay); Close(false); if (typed.Length > 0) SendUnicode(typed); return; }
+		if (cands.Count == 0 && help == null && code.Length >= 3 && !code.StartsWith("uu")) { typedThrough = 0; Close(false); return; }   // letters are already in the editor
 		popup!.Render(code, cands, page, PageSize, help);
 	}
-	static void CommitRaw() => CommitText(UData.Raw(code, replay));
+	static int typedThrough;
+	static void TypeThrough(string s) { SendUnicode(s); typedThrough += s.Length; Reanchor(); }
+	static void Reanchor() { try { var fg = GetForegroundWindow(); if (CaretRect(fg) is Rect r) popup!.ShowAt(r); } catch { } }
+	static void EraseTyped() { for (int i = 0; i < typedThrough; i++) SendKey(0x08); typedThrough = 0; }
+	static void CommitRaw() { typedThrough = 0; Close(false); }   // raw text is already in the editor
 	static void CommitText(string text) {
 		if (text.Length == 0) Close(false); else Commit(text);
 	}
-	static void Commit(string s) { EndPanel(); composing = false; StatusChanged?.Invoke(); SendUnicode(s); }
-	static void Close(bool replayU) { EndPanel(); composing = false; StatusChanged?.Invoke(); if (replayU) SendKey((ushort)'U'); }
-
+	static void Commit(string s) { EraseTyped(); EndPanel(); composing = false; StatusChanged?.Invoke(); SendUnicode(s); }
+	static void Close(bool replayU) { EraseTyped(); EndPanel(); composing = false; StatusChanged?.Invoke(); }
 	static void SendUnicode(string s) {
 		var inputs = new List<INPUT>();
 		foreach (char c in s) { inputs.Add(new INPUT { type = 1, u = new UNION { ki = new KEYBDINPUT { scan = c, flags = 0x04 } } }); inputs.Add(new INPUT { type = 1, u = new UNION { ki = new KEYBDINPUT { scan = c, flags = 0x06 } } }); }

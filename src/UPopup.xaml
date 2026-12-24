@@ -7,7 +7,7 @@
     <!-- Mirrors the native WeType candidate bar: the typed code sits above it like an inline composition
          (plain text with a dotted underline), the bar itself uses the measured native metrics. -->
     <StackPanel>
-        <TextBlock x:Name="InputText" FontSize="15" Margin="4,0,0,2" HorizontalAlignment="Left" Text="u">
+        <TextBlock x:Name="InputText" FontSize="15" Margin="4,0,0,2" HorizontalAlignment="Left" Text="u" Visibility="Collapsed">
             <TextBlock.TextDecorations>
                 <TextDecoration Location="Baseline" PenOffset="2" PenThicknessUnit="Pixel">
                     <TextDecoration.Pen>
