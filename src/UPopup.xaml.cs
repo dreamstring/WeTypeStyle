@@ -91,12 +91,12 @@ public partial class UPopup : Window {
 			var sp = new StackPanel { Orientation = Orientation.Horizontal };
 			sp.Children.Add(new TextBlock { Text = (i + 1).ToString(), FontSize = 15, Foreground = sel ? ink : muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0) });
 			sp.Children.Add(new TextBlock { Text = pageItems[i], FontSize = 15, Foreground = sel ? ink : normal, VerticalAlignment = VerticalAlignment.Center });
-			var cell = new Border { Child = sp, Height = 22, Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(0, 0, 2, 0), CornerRadius = new CornerRadius(4), Background = sel ? selected : Brushes.Transparent };
+			var cell = new Border { Child = sp, Height = 22, Padding = new Thickness(7, 0, 7, 0), Margin = new Thickness(0, 0, 1, 0), CornerRadius = new CornerRadius(4), Background = sel ? selected : Brushes.Transparent };
 			Grid.Children.Add(cell);
 		}
 		int pages = (candidates.Count + pageSize - 1) / pageSize;
-		Pager.Visibility = pages > 1 ? Visibility.Visible : Visibility.Collapsed;
 		PageText.Text = $"{page + 1}/{pages}";
+		PrevBtn.Visibility = NextBtn.Visibility = PageText.Visibility = pages > 1 ? Visibility.Visible : Visibility.Collapsed;
 	}
 	void PrevClick(object sender, RoutedEventArgs e) => PageBy(-1);
 	void NextClick(object sender, RoutedEventArgs e) => PageBy(1);
