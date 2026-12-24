@@ -42,10 +42,12 @@ public partial class UPopup : Window {
 		if (!GetWindowRect(hwnd, out var r)) return;
 		var dpi = VisualTreeHelper.GetDpi(this);
 		int w = (int)Math.Round((double.IsNaN(Width) ? ActualWidth : Width) * dpi.DpiScaleX), h = (int)Math.Round((double.IsNaN(Height) ? ActualHeight : Height) * dpi.DpiScaleY);
-		int x = (int)anchor.Left, y = (int)anchor.Bottom;
+		// The code line sits exactly on the caret line (like an inline composition), so the bar lands where the native bar does.
+		int codeLine = (int)Math.Round(23 * dpi.DpiScaleY);
+		int x = (int)anchor.Left, y = (int)anchor.Top - codeLine;
 		var work = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(x, (int)anchor.Top)).WorkingArea;
 		int gap = (int)Math.Round(3 * VisualTreeHelper.GetDpi(this).DpiScaleY);
-		y = y + gap + h <= work.Bottom ? y + gap : (int)anchor.Top - h - gap;
+		if (y + h > work.Bottom) y = (int)anchor.Top - h - gap;
 		x = Math.Clamp(x, work.Left, Math.Max(work.Left, work.Right - w));
 		y = Math.Clamp(y, work.Top, Math.Max(work.Top, work.Bottom - h));
 		if (x != r.Left || y != r.Top) SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, 0x15);
