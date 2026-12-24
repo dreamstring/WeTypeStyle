@@ -104,7 +104,7 @@ public partial class UPopup : Window {
 			var sp = new StackPanel { Orientation = Orientation.Horizontal };
 			sp.Children.Add(new TextBlock { Text = (i + 1).ToString(), FontSize = 15, Foreground = sel ? ink : muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 0) });
 			sp.Children.Add(new TextBlock { Text = pageItems[i], FontSize = 15, Foreground = sel ? ink : normal, VerticalAlignment = VerticalAlignment.Center });
-			var cell = new Border { Child = sp, Height = 22, Padding = new Thickness(7, 0, 7, 0), Margin = new Thickness(0, 0, 1, 0), CornerRadius = new CornerRadius(4), Background = sel ? selected : Brushes.Transparent };
+			var cell = new Border { Child = sp, Height = 22, Padding = new Thickness(7, 0, 7, 0), Margin = new Thickness(0, 0, 1, 0), CornerRadius = new CornerRadius(4), Background = sel ? selBrush : Brushes.Transparent };
 			Grid.Children.Add(cell);
 		}
 		int pages = (candidates.Count + pageSize - 1) / pageSize;
