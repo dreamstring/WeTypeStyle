@@ -78,6 +78,7 @@ public static class UMode {
 		Stop();
 		if (!Enabled) { StatusChanged?.Invoke(); return; }
 		hook = SetWindowsHookEx(13, keep, GetModuleHandle(null), 0);
+		watcher = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) }; watcher.Tick += Watch; watcher.Start();
 		if (!Active) { StatusChanged?.Invoke(); return; }
 		if (!DataReady && !loading) LoadData();
 		if (popup == null) CreatePopup();
@@ -95,6 +96,7 @@ public static class UMode {
 		popup.PageRequested += d => { if (!Open) return; int next = d > 0 ? PageStart + PageSize : PageStart - 1; if (next < 0 || next >= cands.Count) return; SelectPage(next); sel = PageStart; Redraw(); };
 	}
 	public static void Stop() {
+		try { watcher?.Stop(); } catch { }
 		if (hook != IntPtr.Zero && UnhookWindowsHookEx(hook)) hook = IntPtr.Zero;
 		EndPanel();
 		composing = shiftAlone = replay = false;
@@ -102,6 +104,21 @@ public static class UMode {
 		code = "";
 	}
 	public static void OpenForTest() { if (Active && DataReady && !Open && popup != null) OpenPanel(replayU: false); }
+
+	// WeType shows its native candidate bar for letters only in Chinese mode. Watching it keeps the
+	// Chinese/English guess in sync, so English typing never triggers U mode.
+	static DateTime lastLetterAt = DateTime.MinValue;
+	static System.Windows.Threading.DispatcherTimer? watcher;
+	[DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string? title);
+	[DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
+	static void Watch(object? s, EventArgs e) {
+		try {
+			if (Open) return;
+			IntPtr bar = FindWindow("WeType.NativeCandidate.Direct2D.v2", null);
+			if (bar != IntPtr.Zero && IsWindowVisible(bar)) { chinese = true; lastLetterAt = DateTime.MinValue; return; }
+			if (lastLetterAt != DateTime.MinValue && (DateTime.Now - lastLetterAt).TotalMilliseconds > 600) { chinese = false; lastLetterAt = DateTime.MinValue; }
+		} catch { }
+	}
 
 	static bool IsDown(KBDLL k) => (k.flags & 0x80) == 0;
 	static bool CtrlDown => (GetAsyncKeyState(0x11) & 0x8000) != 0;
@@ -138,7 +155,8 @@ public static class UMode {
 				else if (IsCommit(k.vk) || k.vk == 0x08 || k.vk == 0x09 || (k.vk >= 0xBA && k.vk <= 0xE2)) { composing = false; lastKey = DateTime.Now; }
 			}
 			if (down && DataReady && Current.Hotkey && k.vk == 'U' && CtrlDown && ShiftDown && !AltDown) { OpenPanel(replayU: false); return (IntPtr)1; }
-			if (down && Current.OnU && k.vk == 'U' && !CtrlDown && !AltDown && !ShiftDown && (GetKeyState(0x14) & 1) == 0 && fresh && DataReady) { OpenPanel(replayU: true); return (IntPtr)1; }
+		if (down && IsLetter(k.vk) && !Open) lastLetterAt = DateTime.Now;
+		if (down && Current.OnU && k.vk == 'U' && !CtrlDown && !AltDown && !ShiftDown && (GetKeyState(0x14) & 1) == 0 && chinese && fresh && DataReady) { OpenPanel(replayU: true); return (IntPtr)1; }
 		} catch { if (Open) Close(false); }
 		return CallNextHookEx(IntPtr.Zero, nCode, w, l);
 	}
