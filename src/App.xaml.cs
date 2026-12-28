@@ -1,7 +1,6 @@
 using System.Threading;
 using System.Windows;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -47,59 +46,67 @@ public partial class App : Application {
 			Shutdown();
 			return;
 		}
-		// --shot <dir>: capture the real windows (with title bar) for documentation.
+		// --shot <dir>: render only the application controls, without the OS resize border.
 		if (e.Args.Length >= 2 && e.Args[0] == "--shot") {
 			Directory.CreateDirectory(e.Args[1]);
 			var shotMain = new MainWindow { WindowStartupLocation = WindowStartupLocation.Manual, Left = 120, Top = 120 };
 			shotMain.Show();
-			Idle(shotMain);
-			Capture(shotMain, Path.Combine(e.Args[1], "main.png"));
+			WaitForFrame();
+			CaptureClient(shotMain, Path.Combine(e.Args[1], "main.png"));
 			var picker = new ColorPickerWindow(System.Windows.Media.Color.FromRgb(0xEE, 0xEE, 0xEE)) { Owner = shotMain, WindowStartupLocation = WindowStartupLocation.CenterOwner };
 			picker.Show();
-			Idle(picker);
-			Capture(picker, Path.Combine(e.Args[1], "picker.png"));
+			WaitForFrame();
+			CaptureClient(picker, Path.Combine(e.Args[1], "picker.png"));
+			CapturePunctuation(Path.Combine(e.Args[1], "uubd.png"));
 			picker.Close(); shotMain.Close();
 			Shutdown();
 			return;
-}
+		}
 		if (!FirstPanel()) return;
 		ShutdownMode = ShutdownMode.OnMainWindowClose;
 		UMode.LoadSettings();
 		var main = new MainWindow();
-		main.Show();
 		UMode.Start();
+		if (!UMode.Active || e.Args.FirstOrDefault() != "--tray") main.Show();
 		if (e.Args.Length >= 1 && e.Args[0] == "--uopen") { main.Hide(); var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) }; t.Tick += (_, _) => { if (UMode.DataReady) { t.Stop(); UMode.OpenForTest(); } }; t.Start(); }
 	}
 
-	static void Idle(Window w) => w.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+	// --shot only. The dispatcher can be idle before the render thread presents the first frame.
+	static void WaitForFrame() {
+		var frame = new System.Windows.Threading.DispatcherFrame();
+		var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+		timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+		timer.Start();
+		System.Windows.Threading.Dispatcher.PushFrame(frame);
+	}
 
-	[DllImport("user32")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
-	[DllImport("user32")] static extern bool GetWindowRect(IntPtr h, out RECT r);
-	[DllImport("user32")] static extern bool SetProcessDpiAwarenessContext(IntPtr m);
-	[StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+	static void CaptureClient(Window window, string path) {
+		window.UpdateLayout();
+		var client = (FrameworkElement)VisualTreeHelper.GetChild(window, 0);
+		Capture(client, client.RenderSize, path);
+	}
 
-	[DllImport("gdi32")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
-	[DllImport("gdi32")] static extern IntPtr CreateDIBSection(IntPtr dc, int[] bmi, uint usage, out IntPtr bits, IntPtr section, uint offset);
-	[DllImport("gdi32")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
-	[DllImport("gdi32")] static extern bool DeleteDC(IntPtr dc);
-	[DllImport("gdi32")] static extern bool DeleteObject(IntPtr o);
-	[DllImport("gdi32")] static extern bool GdiFlush();
+	static void CapturePunctuation(string path) {
+		const string code = "ubd";
+		var candidates = UData.Load().Candidates(code, out var help);
+		var popup = new UPopup();
+		popup.Render(code, candidates, 0, 9, help, expanded: true, selected: candidates.IndexOf("「"));
+		var view = (FrameworkElement)popup.Content;
+		view.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+		view.Arrange(new Rect(view.DesiredSize));
+		view.UpdateLayout();
+		Capture(view, view.DesiredSize, path);
+		popup.Close();
+	}
 
-	// Prints the whole window (title bar included) into a 32-bit DIB and encodes it as PNG.
-	static void Capture(Window w, string path) {
-		SetProcessDpiAwarenessContext((IntPtr)(-4));
-		IntPtr h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
-		GetWindowRect(h, out var r);
-		int width = r.R - r.L, height = r.B - r.T;
-		IntPtr dc = CreateCompatibleDC(IntPtr.Zero);
-		IntPtr dib = CreateDIBSection(dc, new[] { 40, width, -height, 0x200001, 0, 0, 0, 0, 0, 0 }, 0, out IntPtr bits, IntPtr.Zero, 0);
-		IntPtr old = SelectObject(dc, dib);
-		PrintWindow(h, dc, 2); GdiFlush();
-		var pixels = new byte[width * height * 4];
-		System.Runtime.InteropServices.Marshal.Copy(bits, pixels, 0, pixels.Length);
-		var wb = new WriteableBitmap(width, height, 96, 96, PixelFormats.Bgra32, null);
-		wb.WritePixels(new Int32Rect(0, 0, width, height), pixels, width * 4, 0);
-		var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(wb));
-		using var fs = File.Create(path); enc.Save(fs);
-		SelectObject(dc, old); DeleteObject(dib); DeleteDC(dc);
-	}}
+	static void Capture(Visual view, Size size, string path) {
+		const int scale = 2;
+		var bitmap = new RenderTargetBitmap((int)Math.Ceiling(scale * size.Width),
+			(int)Math.Ceiling(scale * size.Height), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+		bitmap.Render(view);
+		var encoder = new PngBitmapEncoder();
+		encoder.Frames.Add(BitmapFrame.Create(bitmap));
+		using var file = File.Create(path);
+		encoder.Save(file);
+	}
+}

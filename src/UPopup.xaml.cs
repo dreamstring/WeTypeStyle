@@ -32,11 +32,13 @@ public partial class UPopup : Window {
 	public void ShowAt(Rect caret) {
 		anchor = caret;
 		ApplyTheme(NativeTheme.Dark ?? false);
-		NativeTheme.Refresh();
 		// Position the hidden HWND first, including when reusing it across applications.
 		new WindowInteropHelper(this).EnsureHandle();
 		Place();
-		if (!IsVisible) Show();
+		if (!IsVisible) {
+			Show();
+			Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, NativeTheme.Refresh);
+		}
 	}
 	void Place() {
 		var hwnd = new WindowInteropHelper(this).Handle;

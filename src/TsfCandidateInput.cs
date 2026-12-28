@@ -27,7 +27,9 @@ public sealed class TsfCandidateInput : ITfUIElementSink, IDisposable {
 	public Action<string[], int>? Display { get; set; }
 
 	public void Start() {
-		manager = (ITfThreadMgr)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("529a9e6b-6587-4f23-ab9e-9c7d683e3c50")))!;
+		var type = Type.GetTypeFromCLSID(new Guid("529a9e6b-6587-4f23-ab9e-9c7d683e3c50"));
+		if (type == null) return;
+		manager = (ITfThreadMgr)Activator.CreateInstance(type)!;
 		manager.Activate(out _);
 		source = (ITfSource)manager; elements = (ITfUIElementMgr)manager;
 		var iid = typeof(ITfUIElementSink).GUID;

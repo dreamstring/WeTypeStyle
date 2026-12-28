@@ -23,14 +23,17 @@ public partial class MainWindow : Window {
 	string[] stripWords = Array.Empty<string>(); int stripSel;
 
 	bool initializingU = true;
+	bool paused;
+	internal bool HasTestCandidates => IsActive && TestBox.IsFocused && stripWords.Length > 0;
 	void UpdateUStatus() {
 		UTryButton.IsEnabled = UMode.Active && UMode.DataReady;
-		UStatus.Text = !UMode.Enabled ? "已关闭" : !UMode.Active ? "未能启动" :
-			!UMode.DataReady ? "加载中…" : UMode.Current.OnU ? "已启用，按 u 打开" : "仅快捷键";
+		UStatus.Text = !UMode.Enabled ? "已关闭" : paused ? "已暂停，可在托盘恢复" : !UMode.Active ? "未能启动" :
+			!UMode.DataReady ? "加载中…" : UMode.Current.OnU ? "中文模式下按 u 打开" : "仅快捷键";
 	}
 
 	public MainWindow() {
 		InitializeComponent();
+		Height = Math.Min(Height, SystemParameters.WorkArea.Height);
 		Icon = App.IconSource;
 		InitTray();
 		UOnU.IsChecked = UMode.Current.OnU; UHotkey.IsChecked = UMode.Current.Hotkey;
@@ -46,9 +49,14 @@ public partial class MainWindow : Window {
 				tsf.Start();
 			} catch { }
 		};
-		Closed += (_, _) => tsf.Dispose();
-		// WeType can override the Windows application theme.
-		themeTimer.Tick += (_, _) => UpdateThemeEmphasis(); themeTimer.Start(); UpdateThemeEmphasis();
+		// Don't repeatedly request a repaint from WeType while the panel is in the tray.
+		NativeTheme.Changed += UpdateThemeEmphasis;
+		themeTimer.Tick += (_, _) => { if (!UMode.Open && !TestBox.IsFocused) NativeTheme.Refresh(); };
+		Activated += (_, _) => { NativeTheme.Refresh(); themeTimer.Start(); };
+		Deactivated += (_, _) => themeTimer.Stop();
+		IsVisibleChanged += (_, _) => { if (!IsVisible) themeTimer.Stop(); };
+		Closed += (_, _) => { themeTimer.Stop(); NativeTheme.Changed -= UpdateThemeEmphasis; tsf.Dispose(); };
+		UpdateThemeEmphasis();
 		BgHex.Text = PresetGrayBg.ToHex(); TextHex.Text = PresetGrayText.ToHex();
 		var saved = store.Load();
 		if (installedStyle != null) {
@@ -65,6 +73,7 @@ public partial class MainWindow : Window {
 		Notice.Background = new SolidColorBrush(ok ? Color.FromHex("#EEF7F1").ToMedia() : Color.FromHex("#FBEEEE").ToMedia());
 		NoticeText.Foreground = new SolidColorBrush(ok ? Color.FromHex("#1B7F4B").ToMedia() : Color.FromHex("#A33A3A").ToMedia());
 		Notice.Visibility = Visibility.Visible;
+		Dispatcher.BeginInvoke(() => Notice.BringIntoView(), DispatcherPriority.Loaded);
 		noticeTimer.Stop(); noticeTimer.Start();
 	}
 
@@ -90,28 +99,41 @@ public partial class MainWindow : Window {
 	void TestGotFocus(object sender, RoutedEventArgs e) { if (stripWords.Length > 0) ShowStrip(stripWords, stripSel); }
 
 	void UpdateThemeEmphasis() {
-		if (IsVisible || UMode.Open || NativeTheme.Dark == null) NativeTheme.Refresh();
 		bool dark = NativeTheme.Dark ?? false;
 		PreviewLabel.Text = NativeTheme.Dark == null ? "预览" : dark ? "预览，输入法为深色" : "预览，输入法为浅色";
 		PreviewLightBorder.Opacity = dark ? 0.4 : 1; PreviewDarkBorder.Opacity = dark ? 1 : 0.4;
 	}
-	void TestLostFocus(object sender, RoutedEventArgs e) => Strip.Visibility = Visibility.Collapsed;
+	void TestLostFocus(object sender, RoutedEventArgs e) {
+		stripWords = Array.Empty<string>();
+		Strip.Visibility = Visibility.Collapsed;
+	}
 
 	// Keeps running in the tray so the U-mode hook stays alive after the window is closed.
 	System.Windows.Forms.NotifyIcon? tray; bool exiting;
 	void InitTray() {
 		var menu = new System.Windows.Forms.ContextMenuStrip();
 		menu.Items.Add("打开样式面板", null, (_, _) => { Show(); Activate(); WindowState = WindowState.Normal; });
+		var pause = menu.Items.Add("暂停输入增强", null, (_, _) => {
+			if (!UMode.Enabled) return;
+			paused = !paused;
+			if (paused) UMode.Stop(); else UMode.Start();
+			UpdateUStatus();
+		});
+		menu.Opening += (_, _) => {
+			pause.Enabled = UMode.Enabled;
+			pause.Text = paused ? "恢复输入增强" : "暂停输入增强";
+		};
 		menu.Items.Add("退出", null, (_, _) => { exiting = true; Close(); });
 		tray = new System.Windows.Forms.NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)!, Text = "WeType Style，U 模式", ContextMenuStrip = menu, Visible = true };
 		tray.DoubleClick += (_, _) => { Show(); Activate(); WindowState = WindowState.Normal; };
 	}
 	protected override void OnClosing(System.ComponentModel.CancelEventArgs e) {
-		if (!exiting && UMode.Active) { e.Cancel = true; Hide(); } else { tray!.Visible = false; tray.Dispose(); UMode.StatusChanged -= UpdateUStatus; UMode.Stop(); }
+		if (!exiting && (UMode.Active || paused)) { e.Cancel = true; Hide(); } else { tray!.Visible = false; tray.Dispose(); UMode.StatusChanged -= UpdateUStatus; UMode.Stop(); }
 		base.OnClosing(e);
 	}
 	void USettingChanged(object sender, RoutedEventArgs e) {
 		if (initializingU) return;
+		paused = false;
 		UMode.Current = new UMode.Settings(UOnU.IsChecked == true, UHotkey.IsChecked == true);
 		UMode.Start();
 		if (!UMode.SaveSettings()) ShowNotice("设置保存失败，本次更改仅在当前运行期间有效。", false);
@@ -122,9 +144,10 @@ public partial class MainWindow : Window {
 	}
 
 	void ShowStrip(string[] words, int index) {
-		stripWords = words; stripSel = index;
+		stripWords = IsActive && TestBox.IsFocused ? words : Array.Empty<string>();
+		stripSel = index;
 		StripPanel.Children.Clear();
-		if (words.Length == 0 || !TestBox.IsFocused) { Strip.Visibility = Visibility.Collapsed; return; }
+		if (stripWords.Length == 0) { Strip.Visibility = Visibility.Collapsed; return; }
 		var bg = ParseBg(); var tx = ParseText();
 		for (int i = 0; i < words.Length; i++) {
 			var border = (Border)Item(i + 1, words[i], i == index, bg, tx, dark: false);
@@ -149,7 +172,6 @@ public partial class MainWindow : Window {
 		BgSwatch.Background = new SolidColorBrush(bg.ToMedia());
 		TextSwatch.Background = new SolidColorBrush(tx.ToMedia());
 		PresetCustom.IsChecked = !(bg == PresetGrayBg && tx == PresetGrayText) && !(bg == PresetBlueBg && tx == PresetBlueText);
-		PreviewLight.Children.Clear(); PreviewDark.Children.Clear();
 		PreviewLight.Children.Clear(); PreviewDark.Children.Clear();
 		for (int i = 0; i < SampleWords.Length; i++) {
 			PreviewLight.Children.Add(Item(i + 1, SampleWords[i], i == 0, bg, tx, dark: false));

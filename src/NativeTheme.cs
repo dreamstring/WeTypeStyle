@@ -8,17 +8,23 @@ internal static class NativeTheme {
 	static extern IntPtr FindWindow(string className, string? title);
 	[DllImport("user32.dll")]
 	static extern bool PrintWindow(IntPtr hwnd, IntPtr dc, uint flags);
+	[DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
 
 	internal static IntPtr CandidateWindow => FindWindow("WeType.NativeCandidate.Direct2D.v2", null);
+	internal static bool CandidatesVisible => IsWindowVisible(CandidateWindow);
 	internal static bool? Dark { get; private set; }
+	internal static event Action? Changed;
 	static bool busy;
+	static long sampledAt = -3000;
 	internal static async void Refresh() {
-		if (busy) return;
+		if (busy || Environment.TickCount64 - sampledAt < 3000) return;
 		busy = true;
+		sampledAt = Environment.TickCount64;
 		try {
-			if (await Task.Run(Sample) is bool dark) {
+			if (await Task.Run(Sample) is bool dark && Dark != dark) {
 				Dark = dark;
 				UMode.UpdateTheme(dark);
+				Changed?.Invoke();
 			}
 		} catch { /* Retain the last known WeType theme while the renderer restarts. */ }
 		finally { busy = false; }
@@ -27,7 +33,7 @@ internal static class NativeTheme {
 	// Only render the top padding, even when the last candidate bar is hidden.
 	internal static bool? Sample() {
 		var hwnd = CandidateWindow;
-		if (hwnd == IntPtr.Zero) return null;
+		if (hwnd == IntPtr.Zero || IsWindowVisible(hwnd)) return null;
 		using var strip = new Bitmap(56, 4);
 		using var g = Graphics.FromImage(strip);
 		g.Clear(System.Drawing.Color.Magenta);

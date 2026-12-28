@@ -21,7 +21,12 @@ public static class UMode {
 	public static bool SaveSettings() { try { Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!); File.WriteAllText(SettingsPath, JsonSerializer.Serialize(Current)); return true; } catch { return false; } }
 
 	static UData? data; static UPopup? popup; static IntPtr hook; static readonly HookProc keep = Hook;
-	static bool chinese = true, shiftAlone, composing, replay, loading; static DateTime lastKey = DateTime.MinValue;
+	static WeTypeInput? input;
+	static bool shiftAlone, automatic, loading;
+	static InputTarget owner;
+	static nint lastLetterWindow;
+	static uint lastLetterTime;
+	static uint? lastShiftUp;
 	static string code = ""; static List<string> cands = new(); static int page = 0; static string? help;
 	static bool expanded; static int sel;
 	const int Cols = 6;
@@ -38,11 +43,16 @@ public static class UMode {
     }
 	static void Redraw() => popup!.Render(code, cands, PageStart, PageSize, help, expanded, sel);
 	static bool locating;
+	static readonly System.Windows.Threading.DispatcherTimer focusCheck = new() { Interval = TimeSpan.FromMilliseconds(120) };
 	static int session;
 	public static bool Open => locating || popup?.IsVisible == true;
 	static void EndPanel() {
 		++session;
+		focusCheck.Stop();
 		locating = false;
+		typedThrough = 0;
+		owner = default;
+		lastLetterWindow = 0;
 		if (popup?.IsVisible == true) popup.Hide();
 	}
 	public static bool DataReady => data?.Ready == true;
@@ -70,6 +80,18 @@ public static class UMode {
 	[StructLayout(LayoutKind.Explicit)] struct UNION { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
 	[StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public UNION u; }
 
+	readonly record struct InputTarget(IntPtr Window, IntPtr Focus) {
+		public static InputTarget Current {
+			get {
+				var info = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
+				if (!GetGUIThreadInfo(0, ref info) || info.hwndActive == IntPtr.Zero ||
+					info.hwndFocus == IntPtr.Zero || (info.flags & 0x1e) != 0) return default;
+				return new(info.hwndActive, info.hwndFocus);
+			}
+		}
+		public bool IsCurrent => Window != IntPtr.Zero && this == Current;
+	}
+
 	internal static void UpdateTheme(bool dark) => popup?.ApplyTheme(dark);
 	public static bool Enabled => Current.OnU || Current.Hotkey;
 	public static bool Active => hook != IntPtr.Zero && Enabled;
@@ -77,8 +99,8 @@ public static class UMode {
 	public static void Start() {
 		Stop();
 		if (!Enabled) { StatusChanged?.Invoke(); return; }
+		if (Current.OnU) input = new WeTypeInput();
 		hook = SetWindowsHookEx(13, keep, GetModuleHandle(null), 0);
-		watcher = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) }; watcher.Tick += Watch; watcher.Start();
 		if (!Active) { StatusChanged?.Invoke(); return; }
 		if (!DataReady && !loading) LoadData();
 		if (popup == null) CreatePopup();
@@ -92,41 +114,47 @@ public static class UMode {
 	}
 	static void CreatePopup() {
 		popup = new UPopup();
+		// A mouse switch to a different editor may not produce a keyboard event.
+		focusCheck.Tick += (_, _) => { if (Open && !owner.IsCurrent) CommitRaw(); };
+		// Prepare the hidden window before the first U, outside the keyboard callback.
+		new WindowInteropHelper(popup).EnsureHandle();
 		popup.ExpandRequested += () => { if (!Open) return; expanded = !expanded; if (!expanded) SelectPage(sel); Redraw(); };
 		popup.PageRequested += d => { if (!Open) return; int next = d > 0 ? PageStart + PageSize : PageStart - 1; if (next < 0 || next >= cands.Count) return; SelectPage(next); sel = PageStart; Redraw(); };
 	}
 	public static void Stop() {
-		try { watcher?.Stop(); } catch { }
 		if (hook != IntPtr.Zero && UnhookWindowsHookEx(hook)) hook = IntPtr.Zero;
 		EndPanel();
-		composing = shiftAlone = replay = false;
-		chinese = true;
+		input = null;
+		shiftAlone = automatic = false;
+		lastShiftUp = null;
 		code = "";
 	}
-	public static void OpenForTest() { if (Active && DataReady && !Open && popup != null) OpenPanel(replayU: false); }
-
-	// WeType shows its native candidate bar for letters only in Chinese mode. Watching it keeps the
-	// Chinese/English guess in sync, so English typing never triggers U mode.
-	static DateTime lastLetterAt = DateTime.MinValue;
-	static System.Windows.Threading.DispatcherTimer? watcher;
-	[DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string? title);
-	[DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
-	static void Watch(object? s, EventArgs e) {
-		try {
-			if (Open) return;
-			IntPtr bar = FindWindow("WeType.NativeCandidate.Direct2D.v2", null);
-			if (bar != IntPtr.Zero && IsWindowVisible(bar)) { chinese = true; lastLetterAt = DateTime.MinValue; return; }
-			if (lastLetterAt != DateTime.MinValue && (DateTime.Now - lastLetterAt).TotalMilliseconds > 600) { chinese = false; lastLetterAt = DateTime.MinValue; }
-		} catch { }
-	}
+	public static void OpenForTest() { if (Active && DataReady && !Open && popup != null) OpenPanel(InputTarget.Current, false); }
 
 	static bool IsDown(KBDLL k) => (k.flags & 0x80) == 0;
 	static bool CtrlDown => (GetAsyncKeyState(0x11) & 0x8000) != 0;
 	static bool AltDown => (GetAsyncKeyState(0x12) & 0x8000) != 0;
 	static bool ShiftDown => (GetAsyncKeyState(0x10) & 0x8000) != 0;
+	static bool WinDown => ((GetAsyncKeyState(0x5B) | GetAsyncKeyState(0x5C)) & 0x8000) != 0;
 	static bool IsLetter(uint vk) => vk >= 'A' && vk <= 'Z';
 	static bool IsDigit(uint vk) => vk >= '0' && vk <= '9';
-	static bool IsCommit(uint vk) => vk == 0x20 || vk == 0x0D || vk == 0x1B || IsDigit(vk);
+
+	static bool TryStart(KBDLL k) {
+		if (!DataReady || AltDown || WinDown) return false;
+		var target = InputTarget.Current;
+		if (target == default) return false;
+		if (CtrlDown || ShiftDown)
+			return Current.Hotkey && CtrlDown && ShiftDown && OpenPanel(target, false);
+		if (input == null || (GetKeyState(0x14) & 1) != 0) return false;
+
+		// A queued Shift release can precede WeType updating its open status. Never wait
+		// for the transition or invert a cached language; leave this key with the IME.
+		if (lastShiftUp is uint shift && unchecked(k.time - shift) < 32) return false;
+		// Protect "zu" even before the bar has painted, and "zh ... u" after a long pause.
+		if (target.Window == lastLetterWindow && unchecked(k.time - lastLetterTime) < 250) return false;
+		if (NativeTheme.CandidatesVisible || Application.Current.MainWindow is MainWindow { HasTestCandidates: true }) return false;
+		return input.IsChinese(target.Focus, starting: true) && !NativeTheme.CandidatesVisible && OpenPanel(target, true);
+	}
 
 	static IntPtr Hook(int nCode, IntPtr w, IntPtr l) {
 		if (nCode < 0 || !Active) return CallNextHookEx(IntPtr.Zero, nCode, w, l);
@@ -134,13 +162,13 @@ public static class UMode {
 		var k = Marshal.PtrToStructure<KBDLL>(l); bool down = IsDown(k);
 		if ((k.flags & 0x10) != 0) return CallNextHookEx(IntPtr.Zero, nCode, w, l);
 		try {
-			// Let the IME see both Shift edges. Commit only on a solo release.
+			if (Open && !owner.IsCurrent) CommitRaw();
 			if (k.vk is 0x10 or 0xA0 or 0xA1) {
-				if (down) shiftAlone = !CtrlDown && !AltDown;
+				if (down) shiftAlone = !CtrlDown && !AltDown && !WinDown;
 				else {
 					if (shiftAlone) {
-						chinese = !chinese;
-						composing = false;
+						lastShiftUp = k.time;
+						lastLetterWindow = 0;
 						if (Open) CommitRaw();
 					}
 					shiftAlone = false;
@@ -148,33 +176,40 @@ public static class UMode {
 				return CallNextHookEx(IntPtr.Zero, nCode, w, l);
 			}
 			if (down) shiftAlone = false;
-			if (Open) { if (HandleOpen(k, down)) return (IntPtr)1; return CallNextHookEx(IntPtr.Zero, nCode, w, l); }
-			bool fresh = !composing || (DateTime.Now - lastKey).TotalSeconds > 4;   // judged before this key joins a composition
-			if (down) {
-				if (IsLetter(k.vk)) { composing = true; lastKey = DateTime.Now; }
-				else if (IsCommit(k.vk) || k.vk == 0x08 || k.vk == 0x09 || (k.vk >= 0xBA && k.vk <= 0xE2)) { composing = false; lastKey = DateTime.Now; }
+			if (Open) {
+				if (down && (CtrlDown || AltDown || WinDown ||
+					(automatic && (input?.IsChinese(owner.Focus) != true || !owner.IsCurrent))))
+					CommitRaw();
+				else if (HandleOpen(k, down)) return (IntPtr)1;
+			} else if (down) {
+				if (k.vk == 'U' && TryStart(k)) return (IntPtr)1;
+				lastShiftUp = null;
+				// Ordinary letters never need an IME, focus-control or modifier query.
+				lastLetterWindow = input != null && IsLetter(k.vk) ? GetForegroundWindow() : 0;
+				lastLetterTime = k.time;
 			}
-			if (down && DataReady && Current.Hotkey && k.vk == 'U' && CtrlDown && ShiftDown && !AltDown) { OpenPanel(replayU: false); return (IntPtr)1; }
-		if (down && IsLetter(k.vk) && !Open) lastLetterAt = DateTime.Now;
-		if (down && Current.OnU && k.vk == 'U' && !CtrlDown && !AltDown && !ShiftDown && (GetKeyState(0x14) & 1) == 0 && chinese && fresh && DataReady) { OpenPanel(replayU: true); return (IntPtr)1; }
-		} catch { if (Open) Close(false); }
+		} catch { if (Open) CommitRaw(); }
 		return CallNextHookEx(IntPtr.Zero, nCode, w, l);
 	}
 
-	static void OpenPanel(bool replayU) {
-		code = ""; cands = new(); pageStarts.Clear(); pageStarts.Add(0); page = 0; help = UData.Help; replay = replayU; typedThrough = 0;
-		var fg = GetForegroundWindow();
+	static bool OpenPanel(InputTarget target, bool onU) {
+		if (!target.IsCurrent) return false;
+		owner = target;
+		code = ""; cands = new(); pageStarts.Clear(); pageStarts.Add(0); page = 0; help = UData.Help; automatic = onU; typedThrough = 0;
+		var fg = target.Window;
 		int id = ++session;
 		expanded = false; sel = 0; page = 0;
 		Redraw();
-		TypeThrough("u");   // the code lives in the editor itself, exactly like a native composition
-		if (CaretRect(fg) is Rect caret) popup.ShowAt(caret);
+		if (!TypeThrough("u")) return false;
+		if (CaretRect(fg) is Rect caret) popup!.ShowAt(caret);
 		else {
 			// Buffer input without mapping a window until the final anchor is known.
 			locating = true;
 			LocateAccessibleCaret(fg, id);
 		}
+		if (Open) focusCheck.Start();
 		StatusChanged?.Invoke();
+		return true;
 	}
 	static Rect? CaretRect(IntPtr fg) {
 		if (Application.Current.MainWindow is { IsActive: true } &&
@@ -224,58 +259,89 @@ public static class UMode {
 			if (await Task.WhenAny(lookup, Task.Delay(450)) == lookup) bounds = await lookup;
 		} catch (Exception) { /* Unsupported accessibility provider. */ }
 		if (id != session || !locating) return;
-		if (fg != GetForegroundWindow()) { Close(false); return; }
+		if (!owner.IsCurrent) { CommitRaw(); return; }
 		if (bounds.IsEmpty || bounds.Height <= 0) {
-			if (!GetCursorPos(out var cursor)) { Close(false); return; }
+			if (!GetCursorPos(out var cursor)) { CommitRaw(); return; }
 			bounds = new Rect(cursor.X, cursor.Y, 0, 16);
 		}
 		try { popup!.ShowAt(bounds); }
-		catch { Close(false); }
+		catch { CommitRaw(); }
 		finally { if (id == session) locating = false; }
 	}
 
 	static bool HandleOpen(KBDLL k, bool down) {
 		if (!down) return IsLetter(k.vk) || IsDigit(k.vk);
-		if (k.vk == 0x1B) { Close(false); return true; }
-		if (k.vk == 0x08) { if (code.Length == 0) { Close(false); return true; } code = code[..^1]; typedThrough--; SendKey(0x08); Update(); return true; }
+		if (k.vk == 0x1B) { Commit(""); return true; }
+		if (k.vk == 0x08) {
+			if (code.Length == 0) { Commit(""); return true; }
+			if (!SendUnicode("", 1)) { CommitRaw(); return false; }
+			code = code[..^1]; typedThrough--; Update(); return true;
+		}
 		int start = PageStart, count = Math.Min(PageSize, cands.Count - start);
 		if (k.vk == 0x28) { if (!expanded) { expanded = true; } else sel = Math.Clamp(sel + Cols, 0, Math.Max(0, cands.Count - 1)); Redraw(); return true; }
 		if (k.vk == 0x26) { if (expanded) { if (sel >= Cols) sel -= Cols; else { expanded = false; page = 0; } Redraw(); } return true; }
 		if (k.vk == 0x27 || k.vk == 0x25) { int n = cands.Count; if (n > 0) { int step = k.vk == 0x27 ? 1 : -1; int next = Math.Clamp(sel + step, 0, n - 1); if (!expanded) { SelectPage(next); } sel = next; Redraw(); } return true; }
 		int pick = Math.Clamp(sel, 0, Math.Max(0, cands.Count - 1));
-		if (k.vk == 0x20) { if (cands.Count > 0) Commit(cands[pick]); else Close(false); return true; }
-		if (k.vk == 0x0D) { if (cands.Count > 0) Commit(cands[pick]); else Close(false); return true; }
-		if (IsDigit(k.vk)) { int i = (expanded ? (sel / Cols) * Cols : start) + (int)k.vk - '0' - 1; if (k.vk >= '1' && k.vk < '1' + (expanded ? Cols : count) && i < cands.Count) Commit(cands[i]); return true; }
+		if (k.vk is 0x20 or 0x0D) { if (cands.Count == 0) { CommitRaw(); return false; } Commit(cands[pick]); return true; }
+		if (IsDigit(k.vk)) {
+			if (cands.Count == 0) { CommitRaw(); return false; }
+			int i = (expanded ? (sel / Cols) * Cols : start) + (int)k.vk - '0' - 1;
+			if (k.vk >= '1' && k.vk < '1' + (expanded ? Cols : count) && i < cands.Count) Commit(cands[i]);
+			return true;
+		}
 		if (k.vk == 0xBD) { if (!expanded) return true; if (sel >= Cols) { sel -= Cols; Redraw(); } else { expanded = false; SelectPage(sel); Redraw(); } return true; }
 		if (k.vk == 0xBB) { if (!expanded) { expanded = true; } else sel = Math.Clamp(sel + Cols, 0, Math.Max(0, cands.Count - 1)); Redraw(); return true; }
-		if (IsLetter(k.vk) && !CtrlDown && !AltDown) { if (code.Length < 32) { var ch = (char)('a' + k.vk - 'A'); code += ch; TypeThrough(ch.ToString()); Update(); } return true; }
-		Close(false); return false;
+		if (IsLetter(k.vk) && code.Length < 32) {
+			var ch = (char)('a' + k.vk - 'A');
+			if (!TypeThrough(ch.ToString())) return false;
+			code += ch; Update(); return true;
+		}
+		CommitRaw(); return false;
 	}
 	static void Update() {
 		expanded = false; page = 0; sel = 0; help = null;
 		pageStarts.Clear(); pageStarts.Add(0);
-        cands = data!.Candidates(code, replay, out help);
-		// Nothing matches after three letters: probably an English word (user, update). Hand the letters back and get out of the way.
-		if (cands.Count == 0 && help == null && code.Length >= 3 && !code.StartsWith("uu")) { typedThrough = 0; Close(false); return; }   // letters are already in the editor
+		cands = data!.Candidates(code, out help);
+		if (cands.Count == 0 && help == null) {
+			// An echo of the raw text is not a dictionary match. The leading u isn't in code.
+			if (automatic && code.Length >= 3 && code[0] != 'u') { CommitRaw(); return; }
+			cands.Add(UData.Raw(code, automatic));
+		}
 		Redraw();
 	}
 	static int typedThrough;
-	static void TypeThrough(string s) { SendUnicode(s); typedThrough += s.Length; Reanchor(); }
+	static bool TypeThrough(string s) {
+		if (!owner.IsCurrent || !SendUnicode(s)) { CommitRaw(); return false; }
+		typedThrough += s.Length;
+		if (typedThrough > 1) Reanchor();
+		return true;
+	}
 	static void Reanchor() { try { var fg = GetForegroundWindow(); if (CaretRect(fg) is Rect r) popup!.ShowAt(r); } catch { } }
-	static void EraseTyped() { for (int i = 0; i < typedThrough; i++) SendKey(0x08); typedThrough = 0; }
-	static void CommitRaw() { typedThrough = 0; Close(false); }   // raw text is already in the editor
-	static void CommitText(string text) {
-		if (text.Length == 0) Close(false); else Commit(text);
+	static void CommitRaw() { EndPanel(); StatusChanged?.Invoke(); }
+	static void Commit(string text) {
+		var target = owner;
+		int length = typedThrough;
+		// Shift selects a single opener. Never send Shift+Left and select the closer.
+		string? pair = ShiftDown ? null : UData.PunctuationPair(code, text);
+		EndPanel();
+		if (target.IsCurrent) SendUnicode(pair ?? text, length, moveLeft: pair != null);
+		StatusChanged?.Invoke();
 	}
-	static void Commit(string s) { EraseTyped(); EndPanel(); composing = false; StatusChanged?.Invoke(); SendUnicode(s); }
-	static void Close(bool replayU) { EraseTyped(); EndPanel(); composing = false; StatusChanged?.Invoke(); }
-	static void SendUnicode(string s) {
+	static bool SendUnicode(string s, int erase = 0, bool moveLeft = false) {
 		var inputs = new List<INPUT>();
+		// Replace the code as one input batch, without crossing a switch to another editor.
+		for (int i = 0; i < erase; i++) {
+			inputs.Add(new INPUT { type = 1, u = new UNION { ki = new KEYBDINPUT { vk = 0x08 } } });
+			inputs.Add(new INPUT { type = 1, u = new UNION { ki = new KEYBDINPUT { vk = 0x08, flags = 2 } } });
+		}
 		foreach (char c in s) { inputs.Add(new INPUT { type = 1, u = new UNION { ki = new KEYBDINPUT { scan = c, flags = 0x04 } } }); inputs.Add(new INPUT { type = 1, u = new UNION { ki = new KEYBDINPUT { scan = c, flags = 0x06 } } }); }
-		SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<INPUT>());
-	}
-	static void SendKey(ushort vk) {
-		var inputs = new[] { new INPUT { type = 1, u = new UNION { ki = new KEYBDINPUT { vk = vk } } }, new INPUT { type = 1, u = new UNION { ki = new KEYBDINPUT { vk = vk, flags = 0x02 } } } };
-		SendInput(2, inputs, Marshal.SizeOf<INPUT>());
+		if (moveLeft) {
+			// All paired closers occupy one caret stop. Move before the next physical key.
+			const ushort VK_LEFT = 0x25;
+			const uint Extended = 0x01, KeyUp = 0x02;
+			inputs.Add(new INPUT { type = 1, u = new UNION { ki = new KEYBDINPUT { vk = VK_LEFT, flags = Extended } } });
+			inputs.Add(new INPUT { type = 1, u = new UNION { ki = new KEYBDINPUT { vk = VK_LEFT, flags = Extended | KeyUp } } });
+		}
+		return SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<INPUT>()) != 0;
 	}
 }

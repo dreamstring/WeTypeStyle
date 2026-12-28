@@ -58,33 +58,39 @@ public sealed class UData {
 	}
 
 	// The popup owns the initial u. Only the remaining keys are in code.
-	public List<string> Candidates(string code, bool typedU, out string? help) {
+	public List<string> Candidates(string code, out string? help) {
 		help = null;
 		if (code.Length == 0) { help = Help; return new(); }
 		if (code == "u") {
-			help = "符号模式：uudw 单位，uuxh 序号，uuts 特殊，uubd 标点，uujh 几何，uusz 数字，uuzm 字母";
+			help = "符号模式：uudw 单位，uuxh 序号，uuts 特殊，uubd 标点（左符号自动配对），uujh 几何，uusz 数字，uuzm 字母";
 			return new();
 		}
 		if (code[0] == 'u') {
 			if (code.Length == 3 && Symbols.TryGetValue(code[1..], out var sym))
 				return sym.Chars.Distinct().Select(c => c.ToString()).ToList();
-		} else {
-			var matches = Query(code, out _);
-			if (matches.Count > 0) return matches;
+			return new();
 		}
-		return new() { Raw(code, typedU) };
+		return Query(code, out _);
 	}
 
 	public static string Raw(string code, bool typedU) => (typedU ? "u" : "") + code;
 	public static string EnterText(string code, bool typedU, List<string> candidates, int first)
 		=> first >= 0 && first < candidates.Count ? candidates[first] : Raw(code, typedU);
 
+	// Keep candidate labels and shortcuts stable. Only expand a selected opener in uubd.
+	internal static string? PunctuationPair(string code, string symbol) => code != "ubd" ? null : symbol switch {
+		"【" => "【】", "〖" => "〖〗", "“" => "“”", "‘" => "‘’",
+		"（" => "（）", "《" => "《》", "〈" => "〈〉", "「" => "「」",
+		"『" => "『』", "〔" => "〔〕", "﹁" => "﹁﹂", "﹃" => "﹃﹄",
+		_ => null
+	};
+
 	// "uu" + two-letter category, as in Microsoft Pinyin: dw 单位, xh 序号, ts 特殊, bd 标点, jh 几何, sz 数字, zm 字母.
 	public static readonly Dictionary<string, (string Name, string Chars)> Symbols = new() {
 		["dw"] = ("单位", "㎎㎏⑧℃‰°㎡㎞⑦⑤㏄㎜㎝№㎡℃℉°㎖㎛㎞㎢㎥㎧㎬㎰㎃㎙㎜㎝㎞㎡㏎"),
 		["xh"] = ("序号", "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳⑴⑵⑶㈠㈡㈢㈣㈤ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅰⅱⅲⅳⅴⅵⅶⅶⅷⅸⅹ"),
 		["ts"] = ("特殊", "★☆◆◇▲△■□●○♥♡※→←↑↓≈≠≤≥±×÷√∞∵∴♂♀°℃‰§№㊣㈱☮☯☑☒✓✔✘✖➤★☆"),
-		["bd"] = ("标点", "【】〖〗，。、；：？！“”‘’（）《》〈〉「」『』〔〕…—～·﹏＿﹁﹂﹃｜"),
+		["bd"] = ("标点", "【】〖〗，。、；：？！“”‘’（）《》〈〉「」『』〔〕…—～·﹏＿﹁﹂﹃｜﹄"),
 		["jh"] = ("几何", "∠⊥∥△▽△▲▽◆◇○●◎◇◆□■☆★◢◣◤◥▼▽▲△╱╲▁▂▃▄▅▆▇█"),
 		["sz"] = ("数字", "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳㈠㈡㈢㈣㈤ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅰⅱⅲⅳⅴⅵⅶⅷⅸⅹ"),
 		["zm"] = ("字母", "ⓐⓑⓒⓓⓔⓕⓖⓗⓘⓙⓚⓛⓜⓝⓞⓟⓠⓡⓢⓣⓤⓥⓦⓧⓨⓩⒶⒷⒸⒹⒺⒻⒼⒽⒾⒿⓀⓁⓂⓃⓄⓅⓆⓇⓈⓉⓊⓋⓌⓍⓎⓏ"),
